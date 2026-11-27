@@ -252,6 +252,14 @@ function doPost(e) {
         res = handleGetStudentReceivedPeerReviews(data);
         break;
 
+      // [신규 고도화 기능 4] 교사용 학생 제출 취소(재작성 허용) 및 강제 제출
+      case 'changeStudentSubmissionStatus':
+        res = handleChangeStudentSubmissionStatus(data);
+        break;
+      case 'batchForceSubmit':
+        res = handleBatchForceSubmit(data);
+        break;
+
       default:
         res = { success: false, message: '지원되지 않는 액션: ' + action };
     }
@@ -1160,6 +1168,215 @@ function handleSaveTeacherEvaluation(data) {
   }
 
   return { success: false, message: '해당 글쓰기 데이터를 찾을 수 없습니다.' };
+}
+
+/**
+ * [액션] 교사 관리자의 학생 제출 상태 변경 (제출 취소/재작성 허용 또는 강제 제출)
+ */
+function handleChangeStudentSubmissionStatus(data) {
+  var studentKey = data.studentKey;
+  var newStatus = data.newStatus; // 'SUBMITTED' or 'TEMP_SAVED'
+  var schoolName = data.schoolName;
+  var taskId = data.taskId;
+
+  if (!studentKey || !newStatus) {
+    return { success: false, message: 'studentKey와 newStatus가 필요합니다.' };
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // taskId 없으면 학교의 활성 과제 조회
+  if (!taskId && schoolName) {
+    var sTasks = ss.getSheetByName(SHEET_TASKS);
+    if (sTasks && sTasks.getLastRow() > 1) {
+      var tData = sTasks.getDataRange().getValues();
+      for (var t = 1; t < tData.length; t++) {
+        if (tData[t][1] === schoolName) {
+          taskId = tData[t][0];
+          break;
+        }
+      }
+    }
+  }
+  if (!taskId) taskId = 'default_task';
+
+  var writingId = studentKey + '_' + taskId;
+  var nowStr = formatDate(new Date());
+  var sWritings = ss.getSheetByName(SHEET_WRITINGS);
+  var rowIndex = -1;
+  var currentRevisionCount = 0;
+  var existingContentJson = {};
+  var totalTimeSec = 0;
+
+  if (sWritings && sWritings.getLastRow() > 1) {
+    var wData = sWritings.getDataRange().getValues();
+    for (var i = 1; i < wData.length; i++) {
+      if (wData[i][0] === writingId || (wData[i][1] === studentKey && (!schoolName || wData[i][3] === schoolName))) {
+        rowIndex = i + 1;
+        writingId = wData[i][0];
+        currentRevisionCount = parseInt(wData[i][9], 10) || 0;
+        existingContentJson = safeJsonParse(wData[i][4], {});
+        totalTimeSec = parseInt(wData[i][7], 10) || 0;
+        break;
+      }
+    }
+  }
+
+  currentRevisionCount++;
+
+  if (rowIndex > -1) {
+    // 7: status, 10: revisionCount, 17: updated_at, 18: submitted_at
+    sWritings.getRange(rowIndex, 7).setValue(newStatus);
+    sWritings.getRange(rowIndex, 10).setValue(currentRevisionCount);
+    sWritings.getRange(rowIndex, 17).setValue(nowStr);
+    if (newStatus === 'SUBMITTED') {
+      sWritings.getRange(rowIndex, 18).setValue(nowStr);
+    }
+  } else {
+    // 작성 기록이 없던 학생(NOT_STARTED)을 강제 제출하는 경우
+    sWritings.appendRow([
+      writingId, studentKey, taskId, schoolName || '', '{}',
+      '', newStatus, 0, 0,
+      currentRevisionCount, '', '', '', '', '',
+      nowStr, nowStr, newStatus === 'SUBMITTED' ? nowStr : ''
+    ]);
+  }
+
+  // 과정 중심 평가를 위해 RevisionLogs에 변경 기록 남김
+  var sRevisions = ss.getSheetByName(SHEET_REVISIONS);
+  if (sRevisions) {
+    var logId = 'REV_' + Utilities.getUuid().substring(0, 8);
+    var charCount = 0;
+    try {
+      Object.keys(existingContentJson).forEach(function(k) {
+        if (typeof existingContentJson[k] === 'string') charCount += existingContentJson[k].length;
+      });
+    } catch (e) {}
+
+    var triggerType = newStatus === 'SUBMITTED' ? 'TEACHER_FORCE_SUBMIT' : 'TEACHER_CANCEL_SUBMIT';
+    sRevisions.appendRow([
+      logId, writingId, studentKey, taskId, currentRevisionCount,
+      '', JSON.stringify(existingContentJson), charCount, totalTimeSec, triggerType, nowStr
+    ]);
+  }
+
+  return {
+    success: true,
+    message: newStatus === 'SUBMITTED' ? '학생의 과제가 성공적으로 강제 제출 처리되었습니다.' : '학생의 제출이 취소되어 재작성이 가능하도록 변경되었습니다.',
+    writingId: writingId,
+    newStatus: newStatus,
+    updatedAt: nowStr
+  };
+}
+
+/**
+ * [액션] 교사 관리자의 미제출 학생 일괄 강제 제출 처리
+ */
+function handleBatchForceSubmit(data) {
+  var schoolName = data.schoolName;
+  var taskId = data.taskId;
+
+  if (!schoolName) {
+    return { success: false, message: 'schoolName이 필요합니다.' };
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  if (!taskId) {
+    var sTasks = ss.getSheetByName(SHEET_TASKS);
+    if (sTasks && sTasks.getLastRow() > 1) {
+      var tData = sTasks.getDataRange().getValues();
+      for (var t = 1; t < tData.length; t++) {
+        if (tData[t][1] === schoolName) {
+          taskId = tData[t][0];
+          break;
+        }
+      }
+    }
+  }
+  if (!taskId) taskId = 'default_task';
+
+  // 1. 해당 학교의 학생 목록 조회
+  var sStudents = ss.getSheetByName(SHEET_STUDENTS);
+  if (!sStudents || sStudents.getLastRow() <= 1) {
+    return { success: false, message: '등록된 학생이 없습니다.' };
+  }
+  var studentsData = sStudents.getDataRange().getValues();
+  var schoolStudents = [];
+  for (var s = 1; s < studentsData.length; s++) {
+    if (studentsData[s][1] === schoolName) {
+      schoolStudents.push(studentsData[s][0]); // studentKey
+    }
+  }
+
+  var sWritings = ss.getSheetByName(SHEET_WRITINGS);
+  var sRevisions = ss.getSheetByName(SHEET_REVISIONS);
+  var nowStr = formatDate(new Date());
+  var updatedCount = 0;
+
+  var existingMap = {};
+  if (sWritings && sWritings.getLastRow() > 1) {
+    var wData = sWritings.getDataRange().getValues();
+    for (var i = 1; i < wData.length; i++) {
+      if (wData[i][3] === schoolName) {
+        var sk = wData[i][1];
+        existingMap[sk] = {
+          rowIndex: i + 1,
+          writingId: wData[i][0],
+          status: wData[i][6],
+          revisionCount: parseInt(wData[i][9], 10) || 0,
+          contentStr: wData[i][4] || '{}',
+          totalTimeSec: parseInt(wData[i][7], 10) || 0
+        };
+      }
+    }
+  }
+
+  for (var k = 0; k < schoolStudents.length; k++) {
+    var stKey = schoolStudents[k];
+    var wrInfo = existingMap[stKey];
+
+    if (wrInfo) {
+      if (wrInfo.status !== 'SUBMITTED') {
+        var newRev = wrInfo.revisionCount + 1;
+        sWritings.getRange(wrInfo.rowIndex, 7).setValue('SUBMITTED');
+        sWritings.getRange(wrInfo.rowIndex, 10).setValue(newRev);
+        sWritings.getRange(wrInfo.rowIndex, 17).setValue(nowStr);
+        sWritings.getRange(wrInfo.rowIndex, 18).setValue(nowStr);
+
+        if (sRevisions) {
+          var logId = 'REV_' + Utilities.getUuid().substring(0, 8);
+          sRevisions.appendRow([
+            logId, wrInfo.writingId, stKey, taskId, newRev,
+            '', wrInfo.contentStr, 0, wrInfo.totalTimeSec, 'TEACHER_BATCH_FORCE_SUBMIT', nowStr
+          ]);
+        }
+        updatedCount++;
+      }
+    } else {
+      var wId = stKey + '_' + taskId;
+      sWritings.appendRow([
+        wId, stKey, taskId, schoolName, '{}',
+        '', 'SUBMITTED', 0, 0,
+        1, '', '', '', '', '',
+        nowStr, nowStr, nowStr
+      ]);
+      if (sRevisions) {
+        var logId2 = 'REV_' + Utilities.getUuid().substring(0, 8);
+        sRevisions.appendRow([
+          logId2, wId, stKey, taskId, 1,
+          '', '{}', 0, 0, 'TEACHER_BATCH_FORCE_SUBMIT', nowStr
+        ]);
+      }
+      updatedCount++;
+    }
+  }
+
+  return {
+    success: true,
+    message: updatedCount > 0 ? updatedCount + '명의 미제출 학생이 일괄 강제 제출 처리되었습니다.' : '모든 학생이 이미 제출 완료 상태입니다.',
+    updatedCount: updatedCount
+  };
 }
 
 // ==============================================================================
