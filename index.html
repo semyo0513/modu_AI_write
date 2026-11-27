@@ -485,17 +485,32 @@
           <!-- 툴바: 필터 + 일괄 채점 & 내보내기 버튼 -->
           <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2">
-              <select id="filter-teacher-grade" onchange="renderTeacherStudentTable()" class="text-xs px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg">
+              <select id="filter-teacher-grade" onchange="handleTeacherGradeFilterChange()" class="text-xs px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg">
                 <option value="ALL">전체 학년</option>
                 <option value="1">1학년</option>
                 <option value="2">2학년</option>
                 <option value="3">3학년</option>
+                <option value="4">4학년</option>
+                <option value="5">5학년</option>
+                <option value="6">6학년</option>
               </select>
               <select id="filter-teacher-class" onchange="renderTeacherStudentTable()" class="text-xs px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg">
                 <option value="ALL">전체 반</option>
                 <option value="1">1반</option>
                 <option value="2">2반</option>
                 <option value="3">3반</option>
+                <option value="4">4반</option>
+                <option value="5">5반</option>
+                <option value="6">6반</option>
+                <option value="7">7반</option>
+                <option value="8">8반</option>
+                <option value="9">9반</option>
+                <option value="10">10반</option>
+                <option value="11">11반</option>
+                <option value="12">12반</option>
+                <option value="13">13반</option>
+                <option value="14">14반</option>
+                <option value="15">15반</option>
               </select>
               <select id="filter-teacher-status" onchange="renderTeacherStudentTable()" class="text-xs px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg">
                 <option value="ALL">모든 상태</option>
@@ -808,17 +823,32 @@
 
               <!-- 검색 및 필터 -->
               <div class="flex flex-wrap items-center gap-2">
-                <select id="roster-filter-grade" onchange="renderRosterManagePane()" class="text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg">
+                <select id="roster-filter-grade" onchange="handleRosterGradeFilterChange()" class="text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg">
                   <option value="ALL">전체 학년</option>
                   <option value="1">1학년</option>
                   <option value="2">2학년</option>
                   <option value="3">3학년</option>
+                  <option value="4">4학년</option>
+                  <option value="5">5학년</option>
+                  <option value="6">6학년</option>
                 </select>
                 <select id="roster-filter-class" onchange="renderRosterManagePane()" class="text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg">
                   <option value="ALL">전체 반</option>
                   <option value="1">1반</option>
                   <option value="2">2반</option>
                   <option value="3">3반</option>
+                  <option value="4">4반</option>
+                  <option value="5">5반</option>
+                  <option value="6">6반</option>
+                  <option value="7">7반</option>
+                  <option value="8">8반</option>
+                  <option value="9">9반</option>
+                  <option value="10">10반</option>
+                  <option value="11">11반</option>
+                  <option value="12">12반</option>
+                  <option value="13">13반</option>
+                  <option value="14">14반</option>
+                  <option value="15">15반</option>
                 </select>
                 <input id="roster-search-input" oninput="renderRosterManagePane()" type="text" placeholder="학생 성명 검색..." class="text-xs px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg w-32 sm:w-44">
               </div>
@@ -2244,10 +2274,111 @@
       const res = await apiCall('getSchoolWritings', { schoolName }, '학생들의 수행평가 현황을 불러오는 중입니다...');
       if (res && res.success) {
         state.teacherStudents = res.students || [];
+        updateTeacherFilterOptions();
         updateTeacherDashboardStats();
         renderTeacherStudentTable();
         renderRosterManagePane();
       }
+    }
+
+    /**
+     * [모니터링 & 명렬표 필터] 학생 명단에 존재하는 실제 학년과 학급(반) 목록을 추출하여 드롭다운을 동적으로 구성
+     */
+    function updateTeacherFilterOptions() {
+      const students = state.teacherStudents || [];
+
+      // 등록된 학생 데이터에서 존재하는 학년 및 반 번호 수집
+      const gradeSet = new Set();
+      const classSet = new Set();
+
+      students.forEach(st => {
+        const g = parseInt(st.grade, 10);
+        const c = parseInt(st.classNo, 10);
+        if (!isNaN(g)) gradeSet.add(g);
+        if (!isNaN(c)) classSet.add(c);
+      });
+
+      const sortedGrades = Array.from(gradeSet).sort((a, b) => a - b);
+      const sortedClasses = Array.from(classSet).sort((a, b) => a - b);
+
+      // 학생 명단에 있는 학년 우선, 없으면 1~6학년 기본 제공
+      const displayGrades = sortedGrades.length > 0 ? sortedGrades : [1, 2, 3, 4, 5, 6];
+
+      // 1. 학년 필터 드롭다운 갱신
+      syncSelectOptions('filter-teacher-grade', displayGrades, '학년', '전체 학년');
+      syncSelectOptions('roster-filter-grade', displayGrades, '학년', '전체 학년');
+
+      // 2. 현재 선택된 학년에 맞추어 반 필터 드롭다운 갱신
+      updateClassFilterForGrade('filter-teacher-grade', 'filter-teacher-class');
+      updateClassFilterForGrade('roster-filter-grade', 'roster-filter-class');
+    }
+
+    function syncSelectOptions(selectId, items, suffix, allLabel) {
+      const el = document.getElementById(selectId);
+      if (!el) return;
+      const prevVal = el.value || 'ALL';
+      let html = `<option value="ALL">${allLabel}</option>`;
+      items.forEach(val => {
+        html += `<option value="${val}">${val}${suffix}</option>`;
+      });
+      el.innerHTML = html;
+      if (prevVal === 'ALL' || items.map(String).includes(String(prevVal))) {
+        el.value = prevVal;
+      } else {
+        el.value = 'ALL';
+      }
+    }
+
+    /**
+     * 선택된 학년에 속한 실제 반 목록(또는 전체 반 목록)으로 반 드롭다운을 동적 재구성
+     */
+    function updateClassFilterForGrade(gradeSelectId, classSelectId) {
+      const gradeEl = document.getElementById(gradeSelectId);
+      const classEl = document.getElementById(classSelectId);
+      if (!gradeEl || !classEl) return;
+
+      const gradeVal = gradeEl.value;
+      const students = state.teacherStudents || [];
+      const classSet = new Set();
+
+      students.forEach(st => {
+        const g = String(st.grade);
+        const c = parseInt(st.classNo, 10);
+        if (!isNaN(c)) {
+          if (gradeVal === 'ALL' || g === gradeVal) {
+            classSet.add(c);
+          }
+        }
+      });
+
+      const sortedClasses = Array.from(classSet).sort((a, b) => a - b);
+      // 등록된 반이 있으면 실제 반 목록, 없으면 1~15반 기본 제공
+      const displayClasses = sortedClasses.length > 0 ?
+        sortedClasses :
+        Array.from({ length: 15 }, (_, i) => i + 1);
+
+      const prevVal = classEl.value || 'ALL';
+      let html = '<option value="ALL">전체 반</option>';
+      displayClasses.forEach(c => {
+        html += `<option value="${c}">${c}반</option>`;
+      });
+      classEl.innerHTML = html;
+
+      if (prevVal === 'ALL' || displayClasses.map(String).includes(String(prevVal))) {
+        classEl.value = prevVal;
+      } else {
+        classEl.value = 'ALL';
+      }
+    }
+
+    function handleTeacherGradeFilterChange() {
+      updateClassFilterForGrade('filter-teacher-grade', 'filter-teacher-class');
+      renderTeacherStudentTable();
+    }
+
+    function handleRosterGradeFilterChange() {
+      updateClassFilterForGrade('roster-filter-grade', 'roster-filter-class');
+      renderRosterManagePane();
     }
 
     function updateTeacherDashboardStats() {
