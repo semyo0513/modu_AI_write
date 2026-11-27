@@ -523,19 +523,14 @@
 
             <!-- 신규 고도화 일괄 액션 버튼들 -->
             <div class="flex flex-wrap items-center gap-2 justify-end">
-              <button onclick="executeBatchAiEvaluation()" class="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition">
+              <button onclick="executeBatchAiEvaluationSmart()" class="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                <span>🤖 AI 1차 일괄 자동 채점</span>
+                <span>🤖 AI 1차 일괄 채점</span>
               </button>
 
               <button onclick="openBatchRecordsTabDirectly()" class="px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
                 <span>📝 과세특 일괄 생성</span>
-              </button>
-
-              <button onclick="confirmBatchForceSubmit()" class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition" title="아직 제출하지 않은 모든 학생을 일괄 제출 완료 처리합니다">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                <span>⚡ 미제출자 일괄 강제 제출</span>
               </button>
 
               <button onclick="exportAllWritingsToCSV()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center space-x-1 shadow-sm transition">
@@ -545,11 +540,46 @@
             </div>
           </div>
 
+          <!-- [신규] 학생 선택 및 일괄 제어 바 (전체선택 / 선택 학생 일괄 제출, 일괄 취소, 일괄 채점) -->
+          <div id="teacher-batch-action-bar" class="p-3 bg-gradient-to-r from-slate-900 to-indigo-950 text-white rounded-xl shadow-sm border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center space-x-2 text-xs">
+              <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30">
+                선택 학생: <span id="selected-student-count" class="text-white font-extrabold ml-1">0</span>명 / 전체 <span id="selected-total-count" class="text-slate-300 ml-1">0</span>명
+              </span>
+              <button onclick="selectAllFilteredStudents(true)" class="text-xs text-blue-300 hover:text-white underline font-medium ml-1">전체선택</button>
+              <span class="text-slate-600">|</span>
+              <button onclick="selectAllFilteredStudents(false)" class="text-xs text-slate-400 hover:text-white underline font-medium">선택해제</button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- 1. 일괄 제출 (강제 제출) -->
+              <button onclick="executeBatchSubmissionStatusChange('SUBMITTED')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition" title="선택된 학생(또는 미제출 학생)을 일괄 제출 완료 처리합니다">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                <span id="btn-text-batch-submit">⚡ 일괄 강제 제출</span>
+              </button>
+
+              <!-- 2. 일괄 제출 취소 (재작성 허용) -->
+              <button onclick="executeBatchSubmissionStatusChange('TEMP_SAVED')" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition" title="선택된 학생(또는 제출완료 학생)의 제출을 취소하고 재작성을 허용합니다">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>
+                <span id="btn-text-batch-cancel">↩️ 일괄 제출 취소</span>
+              </button>
+
+              <!-- 3. 일괄 AI 채점 -->
+              <button onclick="executeBatchAiEvaluationSmart()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition" title="선택된 학생(또는 제출완료 학생)의 글을 AI 루브릭 기준으로 일괄 채점합니다">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                <span id="btn-text-batch-eval">🤖 AI 일괄 채점</span>
+              </button>
+            </div>
+          </div>
+
           <!-- 학생 테이블 -->
           <div class="overflow-x-auto border border-slate-200 rounded-xl">
             <table class="w-full text-xs text-left">
               <thead class="bg-slate-50 text-slate-700 uppercase font-semibold border-b border-slate-200">
                 <tr>
+                  <th class="w-10 px-3 py-3 text-center">
+                    <input type="checkbox" id="check-all-teacher-students" onchange="toggleSelectAllTeacherStudents(this.checked)" class="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer" title="현재 목록 전체 선택/해제">
+                  </th>
                   <th class="px-4 py-3">학번 / 이름</th>
                   <th class="px-4 py-3">제출 상태</th>
                   <th class="px-4 py-3 text-center">총 작성시간</th>
@@ -1366,6 +1396,7 @@
       teacherStudents: [],
       evalCurrentStudent: null,
       evalTimelineRevisions: [],
+      selectedStudentKeys: new Set(),
 
       // 신규: 동료평가 대상 목록
       peerReviewTargets: [],
@@ -2413,25 +2444,96 @@
       document.getElementById('stat-teacher-peer-subtext').innerText = isPeerOn ? '블라인드 상호피드백' : '동료평가 중지됨';
     }
 
-    function renderTeacherStudentTable() {
-      const gradeFilter = document.getElementById('filter-teacher-grade').value;
-      const classFilter = document.getElementById('filter-teacher-class').value;
-      const statusFilter = document.getElementById('filter-teacher-status').value;
-      const search = (document.getElementById('search-teacher-student').value || '').trim().toLowerCase();
+    function getCurrentlyFilteredTeacherStudents() {
+      const gradeFilter = document.getElementById('filter-teacher-grade') ? document.getElementById('filter-teacher-grade').value : 'ALL';
+      const classFilter = document.getElementById('filter-teacher-class') ? document.getElementById('filter-teacher-class').value : 'ALL';
+      const statusFilter = document.getElementById('filter-teacher-status') ? document.getElementById('filter-teacher-status').value : 'ALL';
+      const search = (document.getElementById('search-teacher-student') ? document.getElementById('search-teacher-student').value : '').trim().toLowerCase();
 
-      const tbody = document.getElementById('teacher-students-tbody');
-      tbody.innerHTML = '';
-
-      const filtered = state.teacherStudents.filter(st => {
+      return (state.teacherStudents || []).filter(st => {
         if (gradeFilter !== 'ALL' && String(st.grade) !== gradeFilter) return false;
         if (classFilter !== 'ALL' && String(st.classNo) !== classFilter) return false;
         if (statusFilter !== 'ALL' && st.status !== statusFilter) return false;
         if (search && !st.studentName.toLowerCase().includes(search)) return false;
         return true;
       });
+    }
+
+    function updateBatchActionBarUI() {
+      const filtered = getCurrentlyFilteredTeacherStudents();
+      const totalFiltered = filtered.length;
+      const filteredKeys = new Set(filtered.map(s => s.studentKey));
+
+      let currentSelectedCount = 0;
+      state.selectedStudentKeys.forEach(k => {
+        if (filteredKeys.has(k)) currentSelectedCount++;
+      });
+
+      const countEl = document.getElementById('selected-student-count');
+      const totalEl = document.getElementById('selected-total-count');
+      const checkAllEl = document.getElementById('check-all-teacher-students');
+
+      if (countEl) countEl.innerText = currentSelectedCount;
+      if (totalEl) totalEl.innerText = totalFiltered;
+
+      if (checkAllEl) {
+        checkAllEl.checked = totalFiltered > 0 && currentSelectedCount === totalFiltered;
+        checkAllEl.indeterminate = currentSelectedCount > 0 && currentSelectedCount < totalFiltered;
+      }
+
+      const btnSubmit = document.getElementById('btn-text-batch-submit');
+      const btnCancel = document.getElementById('btn-text-batch-cancel');
+      const btnEval = document.getElementById('btn-text-batch-eval');
+
+      if (currentSelectedCount > 0) {
+        if (btnSubmit) btnSubmit.innerText = `⚡ 선택 ${currentSelectedCount}명 강제 제출`;
+        if (btnCancel) btnCancel.innerText = `↩️ 선택 ${currentSelectedCount}명 제출 취소`;
+        if (btnEval) btnEval.innerText = `🤖 선택 ${currentSelectedCount}명 AI 채점`;
+      } else {
+        if (btnSubmit) btnSubmit.innerText = '⚡ 일괄 강제 제출';
+        if (btnCancel) btnCancel.innerText = '↩️ 일괄 제출 취소';
+        if (btnEval) btnEval.innerText = '🤖 AI 일괄 채점';
+      }
+    }
+
+    function handleStudentCheckboxChange(cb) {
+      if (!cb) return;
+      if (cb.checked) {
+        state.selectedStudentKeys.add(cb.value);
+      } else {
+        state.selectedStudentKeys.delete(cb.value);
+      }
+      updateBatchActionBarUI();
+    }
+
+    function toggleSelectAllTeacherStudents(isChecked) {
+      selectAllFilteredStudents(isChecked);
+    }
+
+    function selectAllFilteredStudents(selectAll) {
+      const filtered = getCurrentlyFilteredTeacherStudents();
+      if (selectAll) {
+        filtered.forEach(st => state.selectedStudentKeys.add(st.studentKey));
+      } else {
+        filtered.forEach(st => state.selectedStudentKeys.delete(st.studentKey));
+      }
+
+      document.querySelectorAll('.teacher-student-check').forEach(cb => {
+        cb.checked = selectAll;
+      });
+
+      updateBatchActionBarUI();
+    }
+
+    function renderTeacherStudentTable() {
+      const tbody = document.getElementById('teacher-students-tbody');
+      tbody.innerHTML = '';
+
+      const filtered = getCurrentlyFilteredTeacherStudents();
 
       if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-8 text-slate-400">일치하는 학생이 없습니다.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="text-center py-8 text-slate-400">일치하는 학생이 없습니다.</td></tr>';
+        updateBatchActionBarUI();
         return;
       }
 
@@ -2439,6 +2541,8 @@
         const wr = st.writing;
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-slate-50/80 transition';
+
+        const isChecked = state.selectedStudentKeys.has(st.studentKey);
 
         let statusBadge = '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500">미시작</span>';
         let actionBtn = `<button onclick="confirmChangeSubmissionStatus('${st.studentKey}', 'SUBMITTED', '${escapeHtml(st.studentName)}')" class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition" title="학생의 글을 강제로 제출 완료 처리합니다">⚡ 강제 제출</button>`;
@@ -2476,6 +2580,9 @@
           `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500">🔓 미설정</span>`;
 
         tr.innerHTML = `
+          <td class="w-10 px-3 py-3 text-center">
+            <input type="checkbox" class="teacher-student-check w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer" value="${st.studentKey}" onchange="handleStudentCheckboxChange(this)" ${isChecked ? 'checked' : ''}>
+          </td>
           <td class="px-4 py-3 font-semibold text-slate-900">
             ${st.grade}학년 ${st.classNo}반 ${st.studentNo}번 <span class="font-bold text-blue-600">${st.studentName}</span>
           </td>
@@ -2504,6 +2611,8 @@
         `;
         tbody.appendChild(tr);
       });
+
+      updateBatchActionBarUI();
     }
 
     /**
@@ -2553,30 +2662,61 @@
     }
 
     /**
-     * [교사용 제출 상태 관리] 미제출 학생 일괄 강제 제출 처리
+     * [교사용 제출 상태 관리] 선택된 학생 또는 전체 학생 대상 일괄 강제 제출 / 일괄 제출 취소
      */
-    async function confirmBatchForceSubmit() {
-      const list = state.teacherStudents || [];
-      const unsubmitted = list.filter(st => st.status !== 'SUBMITTED');
+    async function executeBatchSubmissionStatusChange(newStatus) {
+      const isSubmitting = newStatus === 'SUBMITTED';
+      const actionName = isSubmitting ? '강제 제출' : '제출 취소(재작성 허용)';
+      const filtered = getCurrentlyFilteredTeacherStudents();
+      const filteredKeys = new Set(filtered.map(s => s.studentKey));
 
-      if (unsubmitted.length === 0) {
-        alert('현재 미제출 상태인 학생이 없습니다. 모든 학생이 이미 최종 제출을 완료했습니다.');
+      // 1. 현재 필터 목록 중 선택된 학생 키 추출
+      const selectedKeys = Array.from(state.selectedStudentKeys).filter(k => filteredKeys.has(k));
+
+      let targetStudents = [];
+      let isExplicitSelection = false;
+
+      if (selectedKeys.length > 0) {
+        isExplicitSelection = true;
+        targetStudents = filtered.filter(st => selectedKeys.includes(st.studentKey));
+      } else {
+        // 선택된 학생이 없을 경우: 현재 필터 목록 중 상태 변경이 필요한 대상 전체
+        targetStudents = filtered.filter(st => isSubmitting ? st.status !== 'SUBMITTED' : st.status === 'SUBMITTED');
+      }
+
+      if (targetStudents.length === 0) {
+        if (isExplicitSelection) {
+          alert(`선택된 학생들은 이미 모두 [${isSubmitting ? '제출완료' : '작성중/미시작'}] 상태입니다.`);
+        } else {
+          alert(`현재 목록에 일괄 [${actionName}]을(를) 적용할 대상 학생이 없습니다.`);
+        }
         return;
       }
 
-      const confirmMsg = `현재 미제출 상태인 ${unsubmitted.length}명의 학생을 모두 [일괄 강제 제출] 처리하시겠습니까?\n\n- 대상: 작성중 및 미시작 학생 총 ${unsubmitted.length}명\n- 실행 시 모든 대상 학생의 과제가 '제출완료' 상태로 일괄 전환됩니다.\n- 필요 시 개별 학생마다 다시 [제출 취소]하여 재작성을 허용할 수 있습니다.`;
+      const scopeText = isExplicitSelection ?
+        `선택된 학생 ${targetStudents.length}명` :
+        `현재 목록의 대상 학생 전체 ${targetStudents.length}명`;
+
+      const confirmMsg = isSubmitting ?
+        `${scopeText}을(를) 모두 [일괄 강제 제출] 처리하시겠습니까?\n\n- 대상 학생의 과제가 '제출완료' 상태로 전환되며 학생 화면의 수정이 마감됩니다.\n- 필요 시 언제든 다시 [제출 취소]할 수 있습니다.` :
+        `${scopeText}의 제출을 [일괄 취소]하고 재작성을 허용하시겠습니까?\n\n- 학생 화면의 제출 완료 잠금이 해제되고 다시 수정 및 제출할 수 있게 됩니다.\n- 기존 작성 내용 및 시간 기록은 안전하게 보존됩니다.`;
+
       if (!confirm(confirmMsg)) return;
 
       const schoolName = (state.currentUser && state.currentUser.data && state.currentUser.data.schoolName) || '';
       const taskId = (state.currentTask && state.currentTask.taskId) || 'default_task';
 
-      const res = await apiCall('batchForceSubmit', {
+      const res = await apiCall('batchChangeSubmissionStatus', {
         schoolName,
-        taskId
-      }, `${unsubmitted.length}명의 학생을 일괄 강제 제출 처리 중입니다...`);
+        taskId,
+        newStatus,
+        studentKeys: targetStudents.map(s => s.studentKey)
+      }, `${targetStudents.length}명의 학생을 일괄 ${actionName} 처리하는 중입니다...`);
 
       if (res && res.success) {
-        alert(res.message || '일괄 강제 제출이 성공적으로 완료되었습니다.');
+        alert(res.message || `일괄 ${actionName}이(가) 완료되었습니다.`);
+        // 선택 해제
+        targetStudents.forEach(s => state.selectedStudentKeys.delete(s.studentKey));
         await loadTeacherStudentData();
       } else {
         alert('일괄 처리 실패: ' + ((res && res.message) || '서버 오류가 발생했습니다.'));
@@ -2584,82 +2724,47 @@
     }
 
     /**
-     * =========================================================================
-     * [신규 고도화 1] AI 1차 자동 채점 (단일 / 일괄)
-     * =========================================================================
+     * [하위 호환성 래퍼] 미제출 학생 일괄 강제 제출
      */
-    async function runSingleStudentAiEvaluation() {
-      if (!state.evalCurrentStudent || !state.evalCurrentStudent.writing) {
-        alert('채점할 학생 작성 본문이 없습니다.');
-        return;
-      }
+    async function confirmBatchForceSubmit() {
+      await executeBatchSubmissionStatusChange('SUBMITTED');
+    }
 
-      const st = state.evalCurrentStudent;
-      const wr = st.writing;
-      const task = state.currentTask || getPresetTask('persuasive');
+    /**
+     * [교사용 AI 자동 채점] 선택 학생 또는 전체 학생 대상 스마트 일괄 가채점
+     */
+    async function executeBatchAiEvaluationSmart() {
+      const filtered = getCurrentlyFilteredTeacherStudents();
+      const filteredKeys = new Set(filtered.map(s => s.studentKey));
+      const selectedKeys = Array.from(state.selectedStudentKeys).filter(k => filteredKeys.has(k));
 
-      const res = await apiCall('aiEvaluateStudent', {
-        writingId: wr.writingId,
-        schoolName: state.currentUser.data.schoolName,
-        rubricItems: task.rubricItems,
-        contentJson: wr.contentJson
-      }, 'AI가 루브릭 기준에 따라 본문을 정밀 채점 중입니다...');
+      let targetStudents = [];
+      let isExplicitSelection = false;
 
-      if (res && res.success && res.evalResult) {
-        wr.aiEvalResult = res.evalResult;
-        showAiEvalFeedbackBanner(res.evalResult);
-        alert(`🤖 AI 1차 가채점 완료 (가채점 총점: ${res.evalResult.totalScore}점)\n하단의 [✓ 점수 폼에 일괄 적용] 버튼을 눌러 확정할 수 있습니다.`);
+      if (selectedKeys.length > 0) {
+        isExplicitSelection = true;
+        targetStudents = filtered.filter(st => selectedKeys.includes(st.studentKey) && st.status === 'SUBMITTED' && st.writing);
+        if (targetStudents.length === 0) {
+          alert('선택된 학생 중 최종 [제출완료]된 학생이 없습니다.\n\nAI 1차 자동 채점은 학생이 최종 제출을 완료한 본문만을 대상으로 채점합니다.');
+          return;
+        }
       } else {
-        alert('AI 자동 채점에 실패했습니다.');
-      }
-    }
-
-    function showAiEvalFeedbackBanner(evalResult) {
-      const banner = document.getElementById('eval-ai-feedback-banner');
-      const text = document.getElementById('eval-ai-feedback-text');
-      banner.classList.remove('hidden');
-
-      let desc = `<b>종합 분석:</b> ${evalResult.overallFeedback || '양호'}<br/>`;
-      if (evalResult.comments) {
-        for (const crit in evalResult.comments) {
-          desc += `• <b>[${crit}]</b> (${evalResult.scores ? evalResult.scores[crit] : 0}점): ${evalResult.comments[crit]}<br/>`;
+        targetStudents = filtered.filter(st => st.status === 'SUBMITTED' && st.writing);
+        if (targetStudents.length === 0) {
+          alert('현재 목록에 최종 제출 완료된 학생이 없어 AI 일괄 채점을 진행할 수 없습니다.');
+          return;
         }
       }
-      text.innerHTML = desc;
-    }
 
-    function applyAiScoresToForm() {
-      const wr = state.evalCurrentStudent && state.evalCurrentStudent.writing;
-      if (!wr || !wr.aiEvalResult || !wr.aiEvalResult.scores) return;
+      const scopeText = isExplicitSelection ?
+        `선택된 ${selectedKeys.length}명 중 제출 완료된 ${targetStudents.length}명` :
+        `현재 목록의 제출 완료 학생 전체 ${targetStudents.length}명`;
 
-      const scores = wr.aiEvalResult.scores;
-      document.querySelectorAll('.rubric-score-input').forEach(el => {
-        const crit = el.getAttribute('data-criterion');
-        if (scores[crit] !== undefined) {
-          el.value = scores[crit];
-        }
-      });
-      recalcTotalScore();
-
-      // 종합 의견 채우기
-      if (wr.aiEvalResult.overallFeedback && !document.getElementById('eval-teacher-feedback').value) {
-        document.getElementById('eval-teacher-feedback').value = wr.aiEvalResult.overallFeedback;
-      }
-      alert('AI 가채점 점수가 채점 폼에 적용되었습니다. 검토 후 [평가 및 피드백 저장하기]를 눌러주세요.');
-    }
-
-    async function executeBatchAiEvaluation() {
-      const submittedStudents = state.teacherStudents.filter(s => s.status === 'SUBMITTED' && s.writing);
-      if (submittedStudents.length === 0) {
-        alert('제출 완료된 학생이 없어 AI 일괄 채점을 진행할 수 없습니다.');
+      if (!confirm(`${scopeText}에 대해 AI 1차 자동 채점을 일괄 실행하시겠습니까?\n\n- 설정된 루브릭 기준에 따라 AI가 점수와 평가 피드백을 산출합니다.`)) {
         return;
       }
 
-      if (!confirm(`제출 완료된 ${submittedStudents.length}명의 학생에 대해 AI 1차 자동 채점을 일괄 실행하시겠습니까?`)) {
-        return;
-      }
-
-      const writings = submittedStudents.map(s => ({
+      const writings = targetStudents.map(s => ({
         writingId: s.writing.writingId,
         studentName: s.studentName,
         contentJson: s.writing.contentJson
@@ -2669,7 +2774,7 @@
         schoolName: state.currentUser.data.schoolName,
         rubricItems: (state.currentTask && state.currentTask.rubricItems) || getPresetTask('persuasive').rubricItems,
         writings
-      }, `${submittedStudents.length}명의 학생 글을 AI가 일괄 분석 및 채점 중입니다...`);
+      }, `${targetStudents.length}명의 학생 글을 AI가 일괄 분석 및 정밀 채점 중입니다...`);
 
       if (res && res.success) {
         alert(res.message || 'AI 1차 일괄 채점이 완료되었습니다!');
@@ -2677,6 +2782,13 @@
       } else {
         alert(res.message || '일괄 채점에 실패했습니다.');
       }
+    }
+
+    /**
+     * [하위 호환성 래퍼] AI 1차 일괄 자동 채점
+     */
+    async function executeBatchAiEvaluation() {
+      await executeBatchAiEvaluationSmart();
     }
 
     /**
@@ -4495,66 +4607,86 @@
           };
         }
 
-        // [교사용 제출 상태 관리] 미제출 학생 일괄 강제 제출 처리 Mock
-        case 'batchForceSubmit': {
+        // [교사용 제출 상태 관리] 학생 선택 또는 전체 일괄 제출 상태 변경 Mock
+        case 'batchChangeSubmissionStatus': {
           const task = db.tasks.find(t => t.schoolName === data.schoolName) || db.tasks[0];
           const taskId = data.taskId || (task ? task.taskId : 'default_task');
           const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
-          const students = db.students.filter(s => s.schoolName === data.schoolName);
+          const newStatus = data.newStatus;
+          const targetKeys = (Array.isArray(data.studentKeys) && data.studentKeys.length > 0) ? data.studentKeys : null;
+          const students = db.students.filter(s => s.schoolName === data.schoolName && (!targetKeys || targetKeys.includes(s.studentKey)));
           let updatedCount = 0;
 
           students.forEach(st => {
             const writingId = `${st.studentKey}_${taskId}`;
             let wr = db.writings[writingId];
-            if (!wr || wr.status !== 'SUBMITTED') {
-              if (wr) {
-                wr.status = 'SUBMITTED';
+            if (wr) {
+              if (wr.status !== newStatus) {
+                wr.status = newStatus;
                 wr.updatedAt = now;
-                wr.submittedAt = now;
-              } else {
-                wr = {
-                  writingId,
-                  studentKey: st.studentKey,
-                  taskId: taskId,
-                  schoolName: data.schoolName,
-                  contentJson: {},
-                  lastSection: '',
-                  status: 'SUBMITTED',
-                  totalTimeSeconds: 0,
-                  activeTypingSeconds: 0,
-                  revisionCount: 1,
-                  scoreJson: null,
-                  totalScore: '',
-                  teacherFeedback: '',
-                  studentRecordDraft: '',
-                  aiEvalResult: null,
-                  createdAt: now,
-                  updatedAt: now,
-                  submittedAt: now
-                };
-                db.writings[writingId] = wr;
+                if (newStatus === 'SUBMITTED') wr.submittedAt = now;
+                if (!db.revisions[writingId]) db.revisions[writingId] = [];
+                db.revisions[writingId].push({
+                  logId: 'REV_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+                  revisionNo: (wr.revisionCount || 0) + 1,
+                  timestamp: now,
+                  charCount: wr.contentJson ? Object.values(wr.contentJson).reduce((acc, cur) => acc + (typeof cur === 'string' ? cur.length : 0), 0) : 0,
+                  timeSpentSeconds: wr.totalTimeSeconds || 0,
+                  triggerType: newStatus === 'SUBMITTED' ? '교사 일괄 강제 제출' : '교사 일괄 제출 취소',
+                  contentSnapshot: JSON.parse(JSON.stringify(wr.contentJson || {}))
+                });
+                wr.revisionCount = (wr.revisionCount || 0) + 1;
+                updatedCount++;
               }
+            } else if (newStatus === 'SUBMITTED') {
+              wr = {
+                writingId,
+                studentKey: st.studentKey,
+                taskId,
+                schoolName: data.schoolName,
+                contentJson: {},
+                lastSection: '',
+                status: 'SUBMITTED',
+                totalTimeSeconds: 0,
+                activeTypingSeconds: 0,
+                revisionCount: 1,
+                scoreJson: null,
+                totalScore: '',
+                teacherFeedback: '',
+                studentRecordDraft: '',
+                aiEvalResult: null,
+                createdAt: now,
+                updatedAt: now,
+                submittedAt: now
+              };
+              db.writings[writingId] = wr;
               if (!db.revisions[writingId]) db.revisions[writingId] = [];
               db.revisions[writingId].push({
                 logId: 'REV_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-                revisionNo: (wr.revisionCount || 0) + 1,
+                revisionNo: 1,
                 timestamp: now,
-                charCount: wr.contentJson ? Object.values(wr.contentJson).reduce((acc, cur) => acc + (typeof cur === 'string' ? cur.length : 0), 0) : 0,
-                timeSpentSeconds: wr.totalTimeSeconds || 0,
+                charCount: 0,
+                timeSpentSeconds: 0,
                 triggerType: '교사 일괄 강제 제출',
-                contentSnapshot: JSON.parse(JSON.stringify(wr.contentJson || {}))
+                contentSnapshot: {}
               });
-              wr.revisionCount = (wr.revisionCount || 0) + 1;
               updatedCount++;
             }
           });
 
           saveMockDb(db);
+          const actionName = newStatus === 'SUBMITTED' ? '강제 제출' : '제출 취소(재작성 허용)';
           return {
             success: true,
-            message: updatedCount > 0 ? `${updatedCount}명의 미제출 학생이 일괄 강제 제출 완료 처리되었습니다.` : '모든 학생이 이미 제출 완료 상태입니다.',
-            updatedCount
+            message: updatedCount > 0 ? `${updatedCount}명의 학생이 일괄 ${actionName} 처리되었습니다.` : '조건에 해당하여 변경된 학생이 없습니다.',
+            updatedCount,
+            newStatus
           };
+        }
+
+        // [교사용 제출 상태 관리] 미제출 학생 일괄 강제 제출 처리 Mock
+        case 'batchForceSubmit': {
+          return mockApiCall('batchChangeSubmissionStatus', Object.assign({}, data, { newStatus: 'SUBMITTED' }));
         }
 
         default:

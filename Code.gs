@@ -259,6 +259,9 @@ function doPost(e) {
       case 'batchForceSubmit':
         res = handleBatchForceSubmit(data);
         break;
+      case 'batchChangeSubmissionStatus':
+        res = handleBatchChangeSubmissionStatus(data);
+        break;
 
       default:
         res = { success: false, message: '지원되지 않는 액션: ' + action };
@@ -1270,14 +1273,24 @@ function handleChangeStudentSubmissionStatus(data) {
 }
 
 /**
- * [액션] 교사 관리자의 미제출 학생 일괄 강제 제출 처리
+ * [액션] 교사 관리자의 미제출 학생 일괄 강제 제출 처리 (하위 호환성 유지)
  */
 function handleBatchForceSubmit(data) {
+  var param = Object.assign({}, data, { newStatus: 'SUBMITTED' });
+  return handleBatchChangeSubmissionStatus(param);
+}
+
+/**
+ * [액션] 교사 관리자의 학생 선택 또는 전체 일괄 제출 상태 변경 (제출 취소 또는 강제 제출)
+ */
+function handleBatchChangeSubmissionStatus(data) {
   var schoolName = data.schoolName;
   var taskId = data.taskId;
+  var newStatus = data.newStatus; // 'SUBMITTED' or 'TEMP_SAVED'
+  var targetStudentKeys = data.studentKeys; // array of string (선택 학생 키 목록, 비어있을 시 전체)
 
-  if (!schoolName) {
-    return { success: false, message: 'schoolName이 필요합니다.' };
+  if (!schoolName || !newStatus) {
+    return { success: false, message: 'schoolName과 newStatus가 필요합니다.' };
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1296,17 +1309,29 @@ function handleBatchForceSubmit(data) {
   }
   if (!taskId) taskId = 'default_task';
 
-  // 1. 해당 학교의 학생 목록 조회
+  // 1. 해당 학교의 학생 목록 조회 및 대상 선별
   var sStudents = ss.getSheetByName(SHEET_STUDENTS);
   if (!sStudents || sStudents.getLastRow() <= 1) {
     return { success: false, message: '등록된 학생이 없습니다.' };
   }
   var studentsData = sStudents.getDataRange().getValues();
   var schoolStudents = [];
+  var targetKeySet = (Array.isArray(targetStudentKeys) && targetStudentKeys.length > 0) ? {} : null;
+  if (targetKeySet) {
+    targetStudentKeys.forEach(function(k) { targetKeySet[k] = true; });
+  }
+
   for (var s = 1; s < studentsData.length; s++) {
     if (studentsData[s][1] === schoolName) {
-      schoolStudents.push(studentsData[s][0]); // studentKey
+      var k = studentsData[s][0];
+      if (!targetKeySet || targetKeySet[k]) {
+        schoolStudents.push(k);
+      }
     }
+  }
+
+  if (schoolStudents.length === 0) {
+    return { success: false, message: '선택된 대상 학생이 없습니다.' };
   }
 
   var sWritings = ss.getSheetByName(SHEET_WRITINGS);
@@ -1332,28 +1357,32 @@ function handleBatchForceSubmit(data) {
     }
   }
 
-  for (var k = 0; k < schoolStudents.length; k++) {
-    var stKey = schoolStudents[k];
+  for (var j = 0; j < schoolStudents.length; j++) {
+    var stKey = schoolStudents[j];
     var wrInfo = existingMap[stKey];
 
     if (wrInfo) {
-      if (wrInfo.status !== 'SUBMITTED') {
+      if (wrInfo.status !== newStatus) {
         var newRev = wrInfo.revisionCount + 1;
-        sWritings.getRange(wrInfo.rowIndex, 7).setValue('SUBMITTED');
+        sWritings.getRange(wrInfo.rowIndex, 7).setValue(newStatus);
         sWritings.getRange(wrInfo.rowIndex, 10).setValue(newRev);
         sWritings.getRange(wrInfo.rowIndex, 17).setValue(nowStr);
-        sWritings.getRange(wrInfo.rowIndex, 18).setValue(nowStr);
+        if (newStatus === 'SUBMITTED') {
+          sWritings.getRange(wrInfo.rowIndex, 18).setValue(nowStr);
+        }
 
         if (sRevisions) {
           var logId = 'REV_' + Utilities.getUuid().substring(0, 8);
+          var triggerType = newStatus === 'SUBMITTED' ? 'TEACHER_BATCH_FORCE_SUBMIT' : 'TEACHER_BATCH_CANCEL_SUBMIT';
           sRevisions.appendRow([
             logId, wrInfo.writingId, stKey, taskId, newRev,
-            '', wrInfo.contentStr, 0, wrInfo.totalTimeSec, 'TEACHER_BATCH_FORCE_SUBMIT', nowStr
+            '', wrInfo.contentStr, 0, wrInfo.totalTimeSec, triggerType, nowStr
           ]);
         }
         updatedCount++;
       }
-    } else {
+    } else if (newStatus === 'SUBMITTED') {
+      // 미시작 학생을 강제 제출하는 경우에만 새 레코드 생성
       var wId = stKey + '_' + taskId;
       sWritings.appendRow([
         wId, stKey, taskId, schoolName, '{}',
@@ -1372,10 +1401,14 @@ function handleBatchForceSubmit(data) {
     }
   }
 
+  var actionName = newStatus === 'SUBMITTED' ? '강제 제출' : '제출 취소(재작성 허용)';
   return {
     success: true,
-    message: updatedCount > 0 ? updatedCount + '명의 미제출 학생이 일괄 강제 제출 처리되었습니다.' : '모든 학생이 이미 제출 완료 상태입니다.',
-    updatedCount: updatedCount
+    message: updatedCount > 0 ?
+      updatedCount + '명의 학생이 일괄 ' + actionName + ' 처리되었습니다.' :
+      '조건에 일치하는 대상 학생이 없습니다 (이미 해당 상태임).',
+    updatedCount: updatedCount,
+    newStatus: newStatus
   };
 }
 
