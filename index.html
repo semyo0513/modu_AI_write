@@ -529,6 +529,19 @@
 
             <!-- 신규 고도화 일괄 액션 버튼들 -->
             <div class="flex flex-wrap items-center gap-2 justify-end">
+              <div class="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                <button id="btn-refresh-teacher-data" onclick="loadTeacherStudentData()" class="text-xs font-bold text-slate-700 hover:text-blue-600 flex items-center space-x-1 transition" title="학생들의 실시간 작성 현황을 새로고침합니다">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                  <span>새로고침</span>
+                </button>
+                <span class="text-slate-300">|</span>
+                <label class="flex items-center space-x-1 text-[11px] text-slate-600 cursor-pointer select-none">
+                  <input id="toggle-auto-refresh-teacher" type="checkbox" onchange="toggleTeacherAutoRefresh(this.checked)" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                  <span>자동(15초)</span>
+                </label>
+                <span id="teacher-last-refreshed" class="text-[10px] text-slate-400 hidden sm:inline"></span>
+              </div>
+
               <button onclick="executeBatchAiEvaluationSmart()" class="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5 shadow-sm transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                 <span>🤖 AI 1차 일괄 채점</span>
@@ -2464,15 +2477,61 @@
       switchAdminTab('records');
     }
 
-    async function loadTeacherStudentData() {
+    let teacherAutoRefreshTimer = null;
+    let isTeacherDataLoading = false;
+
+    function toggleTeacherAutoRefresh(enabled) {
+      if (teacherAutoRefreshTimer) {
+        clearInterval(teacherAutoRefreshTimer);
+        teacherAutoRefreshTimer = null;
+      }
+      if (enabled) {
+        loadTeacherStudentData({ silent: true });
+        teacherAutoRefreshTimer = setInterval(() => {
+          const teacherView = document.getElementById('view-teacher');
+          if (!state.currentUser || state.currentUser.type !== 'admin' || !teacherView || teacherView.classList.contains('hidden')) {
+            toggleTeacherAutoRefresh(false);
+            const cb = document.getElementById('toggle-auto-refresh-teacher');
+            if (cb) cb.checked = false;
+            return;
+          }
+          loadTeacherStudentData({ silent: true });
+        }, 15000);
+      }
+    }
+
+    async function loadTeacherStudentData(options = {}) {
+      if (!state.currentUser || state.currentUser.type !== 'admin') return;
+      if (isTeacherDataLoading) return;
+      isTeacherDataLoading = true;
+
+      const silent = options.silent === true;
       const schoolName = state.currentUser.data.schoolName;
-      const res = await apiCall('getSchoolWritings', { schoolName }, '학생들의 수행평가 현황을 불러오는 중입니다...');
-      if (res && res.success) {
-        state.teacherStudents = res.students || [];
-        updateTeacherFilterOptions();
-        updateTeacherDashboardStats();
-        renderTeacherStudentTable();
-        renderRosterManagePane();
+      try {
+        const res = await apiCall(
+          'getSchoolWritings',
+          { schoolName },
+          '학생들의 수행평가 현황을 불러오는 중입니다...',
+          { silent, timeoutMs: 25000 }
+        );
+        if (res && res.success) {
+          state.teacherStudents = res.students || [];
+          updateTeacherFilterOptions();
+          updateTeacherDashboardStats();
+          renderTeacherStudentTable();
+          renderRosterManagePane();
+
+          const tsEl = document.getElementById('teacher-last-refreshed');
+          if (tsEl) {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+            tsEl.innerText = `${hh}:${mm}:${ss}`;
+          }
+        }
+      } finally {
+        isTeacherDataLoading = false;
       }
     }
 
