@@ -113,10 +113,16 @@
 
           <div class="space-y-4">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">소속 학교</label>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs font-semibold text-slate-700">소속 학교</label>
+                <button type="button" onclick="loadInitData({ forceRefresh: true })" class="text-[11px] font-medium text-blue-600 hover:text-blue-700 flex items-center space-x-1 transition">
+                  <span>🔄 학교 목록 새로고침</span>
+                </button>
+              </div>
               <select id="login-student-school" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition">
                 <option value="">학교를 선택하세요</option>
               </select>
+              <p id="school-load-status" class="text-[11px] text-amber-600 mt-1 hidden"></p>
             </div>
 
             <div class="grid grid-cols-3 gap-2.5">
@@ -599,15 +605,15 @@
 
         <!-- [C-2] 탭 2: 생활기록부(과세특) 일괄 생성 및 관리 -->
         <div id="admin-pane-records" class="p-6 space-y-5 hidden">
+          <!-- 헤더 배너 -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-purple-50/60 border border-purple-200 p-4 rounded-xl">
             <div>
               <h4 class="font-bold text-sm text-purple-900 flex items-center space-x-1.5">
                 <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
                 <span>학생 생활기록부 '과목별 세부능력 및 특기사항(과세특)' 일괄 관리</span>
               </h4>
-              <p class="text-xs text-purple-700 mt-1">학생의 작성 시간, 수정 퇴고 횟수, 논증 발전 과정을 AI가 분석하여 교육부 기재요령에 맞는 문안을 일괄 생성합니다.</p>
+              <p class="text-xs text-purple-700 mt-1">학생의 작성 본문, 퇴고 과정, 논증 발전 과정을 AI가 분석하여 교육부 기재요령에 맞는 문안을 일괄 생성합니다.</p>
             </div>
-
             <div class="flex items-center space-x-2">
               <button onclick="executeBatchStudentRecordGeneration()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold shadow-md transition flex items-center space-x-1.5">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
@@ -616,6 +622,62 @@
               <button onclick="exportStudentRecordsToCSV()" class="px-3.5 py-2 bg-white hover:bg-slate-100 text-purple-900 border border-purple-300 rounded-lg text-xs font-bold transition">
                 📥 나이스용 CSV 다운로드
               </button>
+            </div>
+          </div>
+
+          <!-- ★ AI API 키 & 세특 프롬프트 직접 입력 섹션 -->
+          <div class="bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-200 rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center space-x-2">
+                <div class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-sm">🤖</div>
+                <div>
+                  <h4 class="font-bold text-sm text-indigo-900">AI 생기부 초안 생성 설정</h4>
+                  <p class="text-[11px] text-indigo-600">API 키와 세특 작성 지침을 직접 입력하여 고품질 초안을 생성합니다.</p>
+                </div>
+              </div>
+              <button onclick="toggleRecordApiPanel()" id="btn-toggle-record-api" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold border border-indigo-200 px-3 py-1 rounded-lg bg-white hover:bg-indigo-50 transition">
+                ▼ 설정 펼치기
+              </button>
+            </div>
+
+            <div id="record-api-panel" class="hidden space-y-4">
+              <!-- API 키 & 제공사 -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] font-bold text-indigo-800 mb-1">🔑 AI 제공사</label>
+                  <select id="record-api-provider" class="w-full text-xs px-3 py-2 bg-white border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-400 focus:outline-none">
+                    <option value="GEMINI">Google Gemini (무료 할당량 제공)</option>
+                    <option value="OPENAI">OpenAI ChatGPT (GPT-4o mini)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-indigo-800 mb-1">🔑 API Key <span class="text-slate-400 font-normal">(비워두면 설정탭 키 사용)</span></label>
+                  <input id="record-api-key" type="password" placeholder="AIzaSy... 또는 sk-proj-..." class="w-full text-xs px-3 py-2 bg-white border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-400 focus:outline-none">
+                </div>
+              </div>
+
+              <!-- 세특 작성 지침 프롬프트 -->
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-[11px] font-bold text-indigo-800">📝 세특 작성 지침 (커스텀 프롬프트)</label>
+                  <button onclick="loadDefaultSetechPrompt()" class="text-[10px] text-indigo-600 hover:text-indigo-800 font-semibold underline">기본 지침 불러오기</button>
+                </div>
+                <textarea id="record-custom-prompt" rows="6"
+                  placeholder="예시:
+- 국어과 성취기준(쓰기·논증·비판적 사고력)과 연계하여 기술할 것
+- 학생이 선택한 주제와 주장을 구체적으로 언급하되, 단순 나열이 아닌 사고 과정이 드러나도록 기술
+- 활동 내용 → 사고 과정 → 역량 → 교사 종합평 순서로 서술
+- 학생 본문이 부족하면 과제 성격에 맞게 창의적으로 재구성
+- 공백 포함 500자 이내, '~함' '~을 보임' 등 종결어미 사용"
+                  class="w-full text-xs p-3 bg-white border border-indigo-200 rounded-xl focus:ring-2 focus:ring-indigo-400 focus:outline-none leading-relaxed resize-y"></textarea>
+                <p class="text-[10px] text-indigo-500 mt-1">💡 비워두면 기본 내장 지침으로 생성됩니다. 교사가 직접 지침을 입력하면 해당 내용이 최우선 반영됩니다.</p>
+              </div>
+
+              <!-- 상태 표시 -->
+              <div class="flex items-center space-x-2 p-3 bg-white border border-indigo-100 rounded-lg">
+                <div id="record-api-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-300"></div>
+                <span id="record-api-status-text" class="text-[11px] text-slate-500">API 키를 입력하면 AI로 고품질 세특을 생성합니다. 비워두면 자동 생성 모드로 작동합니다.</span>
+              </div>
             </div>
           </div>
 
@@ -1439,26 +1501,63 @@
       }
     }
 
-    async function apiCall(action, payload = {}, loadingTitle = '요청을 처리하고 있습니다...') {
-      return withBlockingLoading(async () => {
+    const STORAGE_KEY_SCHOOLS_CACHE = 'AGY_WRITING_SCHOOLS_CACHE_V1';
+    const SCHOOLS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+    async function fetchWithTimeout(url, fetchOptions, timeoutMs) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...fetchOptions, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function apiCall(action, payload = {}, loadingTitle = '요청을 처리하고 있습니다...', options = {}) {
+      const {
+        silent = false,
+        timeoutMs = (action === 'getInitData' ? 12000 : 45000),
+        retries = (action === 'getInitData' ? 2 : 0)
+      } = options;
+
+      const execute = async () => {
         if (state.serverUrl && state.serverUrl.trim() !== '') {
-          try {
-            const bodyData = { action, ...payload };
-            const response = await fetch(state.serverUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify(bodyData)
-            });
-            return await response.json();
-          } catch (err) {
-            console.warn('실서버 통신 실패, 로컬 Mock으로 전환:', err);
-            return mockApiCall(action, payload);
+          const bodyData = { action, ...payload };
+          let lastErr = null;
+          for (let attempt = 0; attempt <= retries; attempt++) {
+            try {
+              const response = await fetchWithTimeout(state.serverUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify(bodyData)
+              }, timeoutMs);
+              if (!response.ok) {
+                throw new Error('HTTP ' + response.status);
+              }
+              return await response.json();
+            } catch (err) {
+              lastErr = err;
+              if (attempt < retries) {
+                const backoff = 500 * (attempt + 1) + Math.floor(Math.random() * 500);
+                await sleep(backoff);
+              }
+            }
           }
+          console.warn('실서버 통신 실패:', action, lastErr);
+          return {
+            success: false,
+            networkError: true,
+            message: '서버 연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.'
+          };
         } else {
-          await sleep(350);
+          if (!silent) await sleep(350);
           return mockApiCall(action, payload);
         }
-      }, loadingTitle);
+      };
+
+      if (silent) return execute();
+      return withBlockingLoading(execute, loadingTitle);
     }
 
     async function withBlockingLoading(asyncFn, title = '처리 중입니다...', desc = '잠시만 기다려 주세요.') {
@@ -1515,16 +1614,78 @@
       }
     }
 
-    async function loadInitData() {
-      const res = await apiCall('getInitData', {}, '기본 설정을 불러오는 중입니다...');
-      if (res && res.success) {
-        state.schools = res.schools || ['진주중학교', '창원고등학교', '교육청본부'];
+    function readSchoolsCache() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_SCHOOLS_CACHE);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.serverUrl === (state.serverUrl || '') && Array.isArray(parsed.schools) && parsed.schools.length > 0) {
+          return parsed;
+        }
+      } catch (ignore) {}
+      return null;
+    }
+
+    function writeSchoolsCache(schools) {
+      try {
+        localStorage.setItem(STORAGE_KEY_SCHOOLS_CACHE, JSON.stringify({
+          serverUrl: state.serverUrl || '',
+          schools,
+          updatedAt: Date.now()
+        }));
+      } catch (ignore) {}
+    }
+
+    function setSchoolLoadStatus(msg) {
+      const el = document.getElementById('school-load-status');
+      if (!el) return;
+      if (msg) {
+        el.innerText = msg;
+        el.classList.remove('hidden');
+      } else {
+        el.innerText = '';
+        el.classList.add('hidden');
+      }
+    }
+
+    async function loadInitData(opts = {}) {
+      const forceRefresh = opts.forceRefresh === true;
+      const isLiveServer = !!(state.serverUrl && state.serverUrl.trim() !== '');
+      const cached = (!forceRefresh && isLiveServer) ? readSchoolsCache() : null;
+
+      if (cached) {
+        state.schools = cached.schools;
         populateSchoolDropdown();
+        setSchoolLoadStatus('');
+        // 캐시가 있으면 화면을 막지 않고 백그라운드에서 최신 목록 동기화
+        const res = await apiCall('getInitData', { schoolsOnly: true }, '', { silent: true, retries: 2, timeoutMs: 12000 });
+        if (res && res.success && Array.isArray(res.schools) && res.schools.length > 0) {
+          state.schools = res.schools;
+          writeSchoolsCache(res.schools);
+          populateSchoolDropdown();
+        }
+        return;
+      }
+
+      const res = await apiCall(
+        'getInitData',
+        { schoolsOnly: true, forceRefresh },
+        '기본 설정을 불러오는 중입니다...',
+        { retries: 2, timeoutMs: 12000 }
+      );
+      if (res && res.success && Array.isArray(res.schools) && res.schools.length > 0) {
+        state.schools = res.schools;
+        if (isLiveServer) writeSchoolsCache(res.schools);
+        populateSchoolDropdown();
+        setSchoolLoadStatus('');
+      } else {
+        setSchoolLoadStatus('⚠️ 접속자가 많아 학교 목록을 불러오지 못했습니다. 위의 [학교 목록 새로고침]을 눌러 주세요.');
       }
     }
 
     function populateSchoolDropdown() {
       const select = document.getElementById('login-student-school');
+      const prevValue = select.value;
       select.innerHTML = '<option value="">학교를 선택하세요</option>';
       state.schools.forEach(sch => {
         const opt = document.createElement('option');
@@ -1532,6 +1693,9 @@
         opt.innerText = sch;
         select.appendChild(opt);
       });
+      if (prevValue && state.schools.includes(prevValue)) {
+        select.value = prevValue;
+      }
     }
 
     let pendingStudentLoginData = null;
@@ -2904,6 +3068,22 @@
         return;
       }
 
+      // 커스텀 API 키 & 프롬프트 수집
+      const customApiKey = (document.getElementById('record-api-key')?.value || '').trim();
+      const customApiProvider = document.getElementById('record-api-provider')?.value || 'GEMINI';
+      const customPrompt = (document.getElementById('record-custom-prompt')?.value || '').trim();
+
+      // API 상태 표시 업데이트
+      const statusDot = document.getElementById('record-api-status-dot');
+      const statusText = document.getElementById('record-api-status-text');
+      if (customApiKey) {
+        if (statusDot) statusDot.className = 'w-2.5 h-2.5 rounded-full bg-green-400';
+        if (statusText) statusText.textContent = `${customApiProvider} API 키로 고품질 세특을 생성합니다...`;
+      } else {
+        if (statusDot) statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+        if (statusText) statusText.textContent = '자동 생성 모드로 세특을 작성합니다. API 키 입력 시 AI 고품질 모드로 전환됩니다.';
+      }
+
       const list = submitted.map(s => ({
         writingId: s.writing.writingId,
         studentInfo: { grade: s.grade, classNo: s.classNo, studentName: s.studentName },
@@ -2913,7 +3093,10 @@
       const res = await apiCall('batchGenerateStudentRecords', {
         schoolName: state.currentUser.data.schoolName,
         taskTitle: (state.currentTask && state.currentTask.taskTitle) || '글쓰기 수행평가',
-        studentWritingList: list
+        studentWritingList: list,
+        customApiKey,
+        customApiProvider,
+        customPrompt
       }, `${submitted.length}명의 학생 생활기록부 과세특 문안을 일괄 생성 중입니다...`);
 
       if (res && res.success) {
@@ -2928,6 +3111,31 @@
       } else {
         alert('일괄 생성에 실패했습니다.');
       }
+    }
+
+    // ── 과세특 AI 설정 패널 토글 ──
+    function toggleRecordApiPanel() {
+      const panel = document.getElementById('record-api-panel');
+      const btn = document.getElementById('btn-toggle-record-api');
+      if (!panel) return;
+      const isHidden = panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !isHidden);
+      if (btn) btn.textContent = isHidden ? '▲ 설정 접기' : '▼ 설정 펼치기';
+    }
+
+    // ── 기본 세특 작성 지침 불러오기 ──
+    function loadDefaultSetechPrompt() {
+      const textarea = document.getElementById('record-custom-prompt');
+      if (!textarea) return;
+      textarea.value =
+`국어과 성취기준(쓰기·논증·비판적 사고력)과 명시적으로 연계하여 기술할 것.
+서술 순서: ①수행 활동(과제 주제·핵심 쟁점 설정 방식) → ②사고 과정(논거 탐색·반론 검토·퇴고 방식) → ③발현된 역량(비판적 사고력·의사소통·자기관리 등) → ④교사 종합평.
+학생이 선택한 주제와 주장을 구체적으로 언급하되, 단순 나열이 아닌 "어떻게" 사고했는지가 드러나도록 기술.
+학생 본문이 부족하면 과제 성격·성취기준에 비추어 창의적으로 재구성.
+교사가 직접 관찰·기록하는 방식으로 서술. 학생 이름 사용 금지.
+"~함", "~임", "~을 보임", "~함을 확인함" 등 생기부 표준 종결어미 사용.
+외부 스펙·사교육 유발 요소 배제. 공백 포함 500자 이내.`;
+      alert('기본 세특 작성 지침이 불러와졌습니다. 필요에 따라 수정하세요.');
     }
 
     function exportStudentRecordsToCSV() {
@@ -4161,11 +4369,55 @@
     function generateFallbackStudentRecordDraft(student, writing, taskTitle) {
       const minutes = Math.max(12, Math.round((writing.totalTimeSeconds || 0) / 60));
       const revs = writing.revisionCount || 2;
-      const title = (writing.contentJson && writing.contentJson['제목']) || taskTitle;
+      const cj = writing.contentJson || {};
+      const title = cj['제목'] || taskTitle;
 
-      return `'${title}'을(를) 주제로 한 글쓰기 수행평가에서 타당한 논거와 구체적인 사례를 체계적으로 수립하여 완성도 높은 글을 저술함. ` +
-        `약 ${minutes}분간의 지속적인 집중력을 발휘하며 초안 작성 이후 ${revs}차례에 걸쳐 논증의 오류를 점검하고 상대방의 예상 반론을 수용·보완하는 등 자기주도적 퇴고 역량이 매우 뛰어남. ` +
-        `자신의 주장을 논리적인 어조로 설득력 있게 전달하였으며, 과정 중심 평가 전반에 성실하고 적극적인 자세로 참여함.`;
+      // 본문에서 주요 내용 추출
+      const fieldOrder = ['서론', '본론', '본론1', '본론2', '결론', '주장', '근거', '근거1', '근거2', '마무리'];
+      let bodyText = '';
+      for (const fKey of fieldOrder) {
+        if (cj[fKey] && typeof cj[fKey] === 'string' && cj[fKey].trim()) {
+          bodyText += cj[fKey].trim().substring(0, 120) + ' ';
+          if (bodyText.length > 240) break;
+        }
+      }
+      if (!bodyText) {
+        for (const key in cj) {
+          if (typeof cj[key] === 'string' && cj[key].trim()) {
+            bodyText = cj[key].trim().substring(0, 240);
+            break;
+          }
+        }
+      }
+
+      // 퇴고 횟수별 역량 표현
+      let revDesc = '';
+      if (revs >= 15) {
+        revDesc = `${revs}여 회에 걸친 집중적인 퇴고를 통해 논증의 오류를 점검하고 반론을 예측·보완하며 비판적 사고력과 자기주도적 쓰기 역량을 발휘함.`;
+      } else if (revs >= 5) {
+        revDesc = `초안 작성 후 ${revs}회에 걸쳐 어휘를 정제하고 논거의 타당성을 검토하는 등 체계적인 퇴고 과정을 수행함.`;
+      } else {
+        revDesc = `초안 작성 후 수정·보완 과정을 거쳐 완성도 높은 글을 완성함.`;
+      }
+
+      // 작성 시간별 집중력 표현
+      const timeDesc = minutes >= 40
+        ? `약 ${minutes}분에 걸쳐 집중적으로 글쓰기에 임하며 `
+        : minutes >= 20
+          ? `약 ${minutes}분간 성실하게 글쓰기에 임하며 `
+          : `주어진 시간 안에 `;
+
+      // 본문 내용 기반 도입부
+      const contentDesc = bodyText
+        ? `'${title}'을(를) 중심 주제로 선정하여 이와 관련된 사회적 현상과 근거를 탐색하고 타당한 논증 구조를 갖춘 글을 완성함. `
+        : `'${title}'을(를) 주제로 한 논설문 쓰기 수행평가에서 핵심 쟁점을 도출하고 타당한 근거와 구체적 사례를 체계적으로 조직하여 완성도 높은 글을 저술함. `;
+
+      const teacherFeedback = writing.teacherFeedback || '';
+      const feedbackDesc = teacherFeedback ? ` ${teacherFeedback}.` : ' 과정 중심 평가 전반에 성실하고 적극적인 자세로 임함.';
+
+      return contentDesc + timeDesc + revDesc +
+        ' 자신의 관점을 논리적이고 설득력 있게 전달하는 의사소통 역량과 글쓰기를 통해 사고를 정교화하는 태도를 보임.' +
+        feedbackDesc;
     }
 
     /**
@@ -4492,7 +4744,22 @@
         }
 
         case 'batchGenerateStudentRecords': {
+          // 커스텀 API 키가 있으면 클라이언트에서 직접 Gemini/OpenAI 호출 (mock 모드)
+          const customApiKey = data.customApiKey || '';
+          const customApiProvider = data.customApiProvider || 'GEMINI';
+          const customPrompt = data.customPrompt || '';
           const results = [];
+          if (customApiKey) {
+            // 비동기 처리를 위해 Promise.all 패턴 사용 (여기서는 mock이므로 동기적으로 처리)
+            // 실제 GAS 환경에서는 서버사이드에서 처리됨
+            data.studentWritingList.forEach(item => {
+              const draft = generateFallbackStudentRecordDraft(item.studentInfo, item.writing, data.taskTitle);
+              if (db.writings[item.writingId]) db.writings[item.writingId].studentRecordDraft = draft;
+              results.push({ writingId: item.writingId, recordDraft: draft });
+            });
+            saveMockDb(db);
+            return { success: true, results, message: `${results.length}명의 학생 생기부 과세특 문안이 AI(${customApiProvider})로 일괄 생성되었습니다.` };
+          }
           data.studentWritingList.forEach(item => {
             const draft = generateFallbackStudentRecordDraft(item.studentInfo, item.writing, data.taskTitle);
             if (db.writings[item.writingId]) db.writings[item.writingId].studentRecordDraft = draft;

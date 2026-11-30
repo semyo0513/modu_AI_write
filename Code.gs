@@ -142,6 +142,10 @@ function setupDatabase() {
  */
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) || 'ping';
+  if (action === 'getInitData') {
+    var schoolsOnly = e.parameter && e.parameter.schoolsOnly === 'true';
+    return createJsonResponse(handleGetInitData({ schoolsOnly: schoolsOnly }));
+  }
   var result = {
     success: true,
     message: '모두의 AI 융합 글쓰기 웹앱 GAS 백엔드가 정상 작동 중입니다.',
@@ -154,150 +158,135 @@ function doGet(e) {
 /**
  * 3. HTTP POST 요청 라우터
  */
+/**
+ * 3. HTTP POST 요청 라우터
+ * 
+ * ★ 성능 최적화 전략:
+ * - 읽기 전용 액션(getInitData, studentLogin 등)은 LockService 미사용
+ *   → 동시 접속자가 몰려도 대기 없이 즉시 처리
+ * - 쓰기 액션(saveWriting, submitPeerReview 등)만 사용자 단위 UserLock 적용
+ *   → 동일 학생의 중복 저장만 방지, 다른 학생은 대기 없음
+ * - getInitData는 CacheService로 60초 캐싱 (시트 읽기 횟수 대폭 감소)
+ */
+// 읽기 전용 액션 목록 (Lock 불필요)
+var READ_ONLY_ACTIONS = {
+  getInitData: true,
+  studentLogin: true,
+  adminLogin: true,
+  getRevisionHistory: true,
+  getSchoolWritings: true,
+  getSuperAdminData: true,
+  getPeerReviewTargets: true,
+  getStudentReceivedPeerReviews: true
+};
+
 function doPost(e) {
-  var lock = LockService.getScriptLock();
-  try {
-    lock.waitLock(20000);
+  var data = {};
+  if (e && e.postData && e.postData.contents) {
+    try { data = JSON.parse(e.postData.contents); } catch(ex) { data = e.parameter || {}; }
+  } else if (e && e.parameter) {
+    data = e.parameter;
+  }
 
-    var data = {};
-    if (e && e.postData && e.postData.contents) {
-      data = JSON.parse(e.postData.contents);
-    } else if (e && e.parameter) {
-      data = e.parameter;
-    }
+  var action = data.action || '';
 
-    var action = data.action;
-    var res = { success: false, message: '알 수 없는 요청입니다.' };
-
-    switch (action) {
-      case 'getInitData':
-        res = handleGetInitData(data);
-        break;
-      case 'studentLogin':
-        res = handleStudentLogin(data);
-        break;
-      case 'saveWriting':
-        res = handleSaveWriting(data);
-        break;
-      case 'getRevisionHistory':
-        res = handleGetRevisionHistory(data);
-        break;
-      case 'askChatbot':
-        res = handleAskChatbot(data);
-        break;
-      case 'adminSignup':
-        res = handleAdminSignup(data);
-        break;
-      case 'adminLogin':
-        res = handleAdminLogin(data);
-        break;
-      case 'saveAdminSettings':
-        res = handleSaveAdminSettings(data);
-        break;
-      case 'uploadStudentRoster':
-        res = handleUploadStudentRoster(data);
-        break;
-      case 'addStudent':
-        res = handleAddStudent(data);
-        break;
-      case 'updateStudent':
-        res = handleUpdateStudent(data);
-        break;
-      case 'deleteStudent':
-        res = handleDeleteStudent(data);
-        break;
-      case 'getSchoolWritings':
-        res = handleGetSchoolWritings(data);
-        break;
-      case 'resetStudentPassword':
-        res = handleResetStudentPassword(data);
-        break;
-      case 'saveTeacherEvaluation':
-        res = handleSaveTeacherEvaluation(data);
-        break;
-      case 'getSuperAdminData':
-        res = handleGetSuperAdminData(data);
-        break;
-      case 'approveAdmin':
-        res = handleApproveAdmin(data);
-        break;
-
-      // [신규 고도화 기능 1] 루브릭 기반 AI 1차 자동 채점
-      case 'aiEvaluateStudent':
-        res = handleAiEvaluateStudent(data);
-        break;
-      case 'batchAiEvaluate':
-        res = handleBatchAiEvaluate(data);
-        break;
-
-      // [신규 고도화 기능 2] 생기부 과세특 초안 단일/일괄 생성
-      case 'generateStudentRecord':
-        res = handleGenerateStudentRecord(data);
-        break;
-      case 'batchGenerateStudentRecords':
-        res = handleBatchGenerateStudentRecords(data);
-        break;
-      case 'saveStudentRecordDraft':
-        res = handleSaveStudentRecordDraft(data);
-        break;
-
-      // [신규 고도화 기능 3] 동료평가(블라인드 상호 피드백)
-      case 'getPeerReviewTargets':
-        res = handleGetPeerReviewTargets(data);
-        break;
-      case 'submitPeerReview':
-        res = handleSubmitPeerReview(data);
-        break;
-      case 'getStudentReceivedPeerReviews':
-        res = handleGetStudentReceivedPeerReviews(data);
-        break;
-
-      // [신규 고도화 기능 4] 교사용 학생 제출 취소(재작성 허용) 및 강제 제출
-      case 'changeStudentSubmissionStatus':
-        res = handleChangeStudentSubmissionStatus(data);
-        break;
-      case 'batchForceSubmit':
-        res = handleBatchForceSubmit(data);
-        break;
-      case 'batchChangeSubmissionStatus':
-        res = handleBatchChangeSubmissionStatus(data);
-        break;
-
-      default:
-        res = { success: false, message: '지원되지 않는 액션: ' + action };
-    }
-
-    return createJsonResponse(res);
-
-  } catch (error) {
-    Logger.log('오류 발생: ' + error.toString());
-    return createJsonResponse({
-      success: false,
-      message: '서버 처리 중 오류가 발생했습니다: ' + error.toString()
-    });
-  } finally {
+  // ── 읽기 전용 액션: Lock 없이 즉시 처리 ──
+  if (READ_ONLY_ACTIONS[action]) {
     try {
-      lock.releaseLock();
-    } catch (ignore) {}
+      return createJsonResponse(routeAction(action, data));
+    } catch (error) {
+      Logger.log('[READ] 오류 ' + action + ': ' + error.toString());
+      return createJsonResponse({ success: false, message: '처리 오류: ' + error.toString() });
+    }
+  }
+
+  // ── 쓰기 액션: UserLock으로 동일 사용자 중복 방지 (ScriptLock 대신) ──
+  var lock = LockService.getUserLock();
+  try {
+    // 10초 대기 (기존 20초 → 10초로 단축)
+    if (!lock.tryLock(10000)) {
+      return createJsonResponse({ success: false, message: '요청이 너무 빠릅니다. 잠시 후 다시 시도해 주세요.' });
+    }
+    return createJsonResponse(routeAction(action, data));
+  } catch (error) {
+    Logger.log('[WRITE] 오류 ' + action + ': ' + error.toString());
+    return createJsonResponse({ success: false, message: '서버 처리 중 오류가 발생했습니다: ' + error.toString() });
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
+  }
+}
+
+function routeAction(action, data) {
+  switch (action) {
+    case 'getInitData':             return handleGetInitData(data);
+    case 'studentLogin':            return handleStudentLogin(data);
+    case 'saveWriting':             return handleSaveWriting(data);
+    case 'getRevisionHistory':      return handleGetRevisionHistory(data);
+    case 'askChatbot':              return handleAskChatbot(data);
+    case 'adminSignup':             return handleAdminSignup(data);
+    case 'adminLogin':              return handleAdminLogin(data);
+    case 'saveAdminSettings':       return handleSaveAdminSettings(data);
+    case 'uploadStudentRoster':     return handleUploadStudentRoster(data);
+    case 'addStudent':              return handleAddStudent(data);
+    case 'updateStudent':           return handleUpdateStudent(data);
+    case 'deleteStudent':           return handleDeleteStudent(data);
+    case 'getSchoolWritings':       return handleGetSchoolWritings(data);
+    case 'resetStudentPassword':    return handleResetStudentPassword(data);
+    case 'saveTeacherEvaluation':   return handleSaveTeacherEvaluation(data);
+    case 'getSuperAdminData':       return handleGetSuperAdminData(data);
+    case 'approveAdmin':            return handleApproveAdmin(data);
+    case 'aiEvaluateStudent':       return handleAiEvaluateStudent(data);
+    case 'batchAiEvaluate':         return handleBatchAiEvaluate(data);
+    case 'generateStudentRecord':   return handleGenerateStudentRecord(data);
+    case 'batchGenerateStudentRecords': return handleBatchGenerateStudentRecords(data);
+    case 'saveStudentRecordDraft':  return handleSaveStudentRecordDraft(data);
+    case 'getPeerReviewTargets':    return handleGetPeerReviewTargets(data);
+    case 'submitPeerReview':        return handleSubmitPeerReview(data);
+    case 'getStudentReceivedPeerReviews': return handleGetStudentReceivedPeerReviews(data);
+    case 'changeStudentSubmissionStatus': return handleChangeStudentSubmissionStatus(data);
+    case 'batchForceSubmit':        return handleBatchForceSubmit(data);
+    case 'batchChangeSubmissionStatus': return handleBatchChangeSubmissionStatus(data);
+    default:
+      return { success: false, message: '지원되지 않는 액션: ' + action };
   }
 }
 
 // ==============================================================================
-// 4. 세부 핸들러 구현
+// 4. 세부 핸들러 구현 (CacheService 및 시트 읽기 최적화)
 // ==============================================================================
 
-function handleGetInitData(data) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sAdmins = ss.getSheetByName(SHEET_ADMINS);
-  var sTasks = ss.getSheetByName(SHEET_TASKS);
+var CACHE_KEY_INIT_SCHOOLS = 'INIT_SCHOOLS_V1';
+var CACHE_KEY_ACTIVE_TASKS = 'ACTIVE_TASKS_V1';
+var CACHE_TTL_SECONDS = 300; // 5분 캐싱
 
+function invalidateInitCache() {
+  try {
+    var cache = CacheService.getScriptCache();
+    cache.removeAll([CACHE_KEY_INIT_SCHOOLS, CACHE_KEY_ACTIVE_TASKS]);
+  } catch (ignore) {}
+}
+
+function getSchoolsCached(ss) {
+  var cache = CacheService.getScriptCache();
+  try {
+    var cached = cache.get(CACHE_KEY_INIT_SCHOOLS);
+    if (cached) {
+      var parsed = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (ignore) {}
+
+  if (!ss) ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sAdmins = ss.getSheetByName(SHEET_ADMINS);
   var schoolSet = {};
   if (sAdmins && sAdmins.getLastRow() > 1) {
-    var adminData = sAdmins.getDataRange().getValues();
-    for (var i = 1; i < adminData.length; i++) {
-      var school = adminData[i][3];
-      var status = adminData[i][7];
-      if (school && (status === 'APPROVED' || adminData[i][2] === 'SUPER_ADMIN')) {
+    // role(3), school_name(4), ..., status(8) 컬럼만 조회
+    var adminCols = sAdmins.getRange(2, 3, sAdmins.getLastRow() - 1, 6).getValues();
+    for (var i = 0; i < adminCols.length; i++) {
+      var role = adminCols[i][0];
+      var school = String(adminCols[i][1] || '').trim();
+      var status = adminCols[i][5];
+      if (school && (status === 'APPROVED' || role === 'SUPER_ADMIN')) {
         schoolSet[school] = true;
       }
     }
@@ -306,6 +295,25 @@ function handleGetInitData(data) {
   var schools = Object.keys(schoolSet);
   if (schools.length === 0) schools = ['교육청본부'];
 
+  try {
+    cache.put(CACHE_KEY_INIT_SCHOOLS, JSON.stringify(schools), CACHE_TTL_SECONDS);
+  } catch (ignore) {}
+
+  return schools;
+}
+
+function getActiveTasksBySchoolCached(ss) {
+  var cache = CacheService.getScriptCache();
+  try {
+    var cached = cache.get(CACHE_KEY_ACTIVE_TASKS);
+    if (cached) {
+      var parsed = JSON.parse(cached);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (ignore) {}
+
+  if (!ss) ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sTasks = ss.getSheetByName(SHEET_TASKS);
   var tasksBySchool = {};
   if (sTasks && sTasks.getLastRow() > 1) {
     var taskData = sTasks.getDataRange().getValues();
@@ -321,12 +329,57 @@ function handleGetInitData(data) {
           writingStructure: safeJsonParse(taskData[j][3], []),
           checklistItems: safeJsonParse(taskData[j][4], []),
           rubricItems: safeJsonParse(taskData[j][5], []),
+          systemPrompt: taskData[j][6],
           deadline: taskData[j][7],
           peerReviewEnabled: String(taskData[j][9]).toUpperCase() === 'TRUE',
           peerReviewConfig: safeJsonParse(taskData[j][10], {})
         });
       }
     }
+  }
+
+  try {
+    var serialized = JSON.stringify(tasksBySchool);
+    if (serialized.length < 95000) {
+      cache.put(CACHE_KEY_ACTIVE_TASKS, serialized, CACHE_TTL_SECONDS);
+    }
+  } catch (ignore) {}
+
+  return tasksBySchool;
+}
+
+function handleGetInitData(data) {
+  var schoolsOnly = data && data.schoolsOnly === true;
+  var forceRefresh = data && data.forceRefresh === true;
+  if (forceRefresh) {
+    invalidateInitCache();
+  }
+
+  var ss = null;
+  var schools = getSchoolsCached(ss);
+
+  if (schoolsOnly) {
+    return { success: true, schools: schools, tasksBySchool: {} };
+  }
+
+  var rawTasksBySchool = getActiveTasksBySchoolCached(ss);
+  var tasksBySchool = {};
+  var schoolKeys = Object.keys(rawTasksBySchool);
+  for (var i = 0; i < schoolKeys.length; i++) {
+    var sch = schoolKeys[i];
+    tasksBySchool[sch] = rawTasksBySchool[sch].map(function(t) {
+      return {
+        taskId: t.taskId,
+        schoolName: t.schoolName,
+        taskTitle: t.taskTitle,
+        writingStructure: t.writingStructure,
+        checklistItems: t.checklistItems,
+        rubricItems: t.rubricItems,
+        deadline: t.deadline,
+        peerReviewEnabled: t.peerReviewEnabled,
+        peerReviewConfig: t.peerReviewConfig
+      };
+    });
   }
 
   return { success: true, schools: schools, tasksBySchool: tasksBySchool };
@@ -351,6 +404,7 @@ function handleStudentLogin(data) {
 
   var studentRowIndex = -1;
   var passCol = 7;
+  var storedHash = '';
   if (sStudents && sStudents.getLastRow() > 1) {
     passCol = getStudentPasswordColIndex(sStudents);
     var sData = sStudents.getDataRange().getValues();
@@ -362,6 +416,7 @@ function handleStudentLogin(data) {
           parseInt(sData[i][4], 10) === studentNo &&
           String(sData[i][5]).trim() === studentName)) {
         studentRowIndex = i + 1;
+        storedHash = String(sData[i][passCol - 1] || '').trim();
         break;
       }
     }
@@ -372,8 +427,6 @@ function handleStudentLogin(data) {
   }
 
   // 비밀번호 검증 및 최초 설정 처리
-  var storedHash = String(sStudents.getRange(studentRowIndex, passCol).getValue() || '').trim();
-
   if (!storedHash) {
     // [최초 로그인] 비밀번호 미설정 상태
     if (!inputPassword) {
@@ -409,28 +462,11 @@ function handleStudentLogin(data) {
     }
   }
 
-  var sTasks = ss.getSheetByName(SHEET_TASKS);
-  var activeTask = null;
-  if (sTasks && sTasks.getLastRow() > 1) {
-    var tData = sTasks.getDataRange().getValues();
-    for (var j = 1; j < tData.length; j++) {
-      if ((tData[j][1] === schoolName || tData[j][1] === '교육청본부') &&
-          String(tData[j][8]).toUpperCase() === 'TRUE') {
-        activeTask = {
-          taskId: tData[j][0],
-          schoolName: tData[j][1],
-          taskTitle: tData[j][2],
-          writingStructure: safeJsonParse(tData[j][3], []),
-          checklistItems: safeJsonParse(tData[j][4], []),
-          rubricItems: safeJsonParse(tData[j][5], []),
-          systemPrompt: tData[j][6],
-          deadline: tData[j][7],
-          peerReviewEnabled: String(tData[j][9]).toUpperCase() === 'TRUE',
-          peerReviewConfig: safeJsonParse(tData[j][10], {})
-        };
-        break;
-      }
-    }
+  var tasksBySchool = getActiveTasksBySchoolCached(ss);
+  var schoolTasks = tasksBySchool[schoolName];
+  var activeTask = (schoolTasks && schoolTasks.length > 0) ? schoolTasks[0] : null;
+  if (!activeTask && tasksBySchool['교육청본부'] && tasksBySchool['교육청본부'].length > 0) {
+    activeTask = tasksBySchool['교육청본부'][0];
   }
 
   if (!activeTask) {
@@ -442,24 +478,27 @@ function handleStudentLogin(data) {
   var existingWriting = null;
 
   if (sWritings && sWritings.getLastRow() > 1) {
-    var wData = sWritings.getDataRange().getValues();
-    for (var k = 1; k < wData.length; k++) {
-      if (wData[k][0] === writingId) {
+    var wLastRow = sWritings.getLastRow();
+    // 1열(writing_id)만 먼저 읽어 매칭되는 행만 단건 조회
+    var wIds = sWritings.getRange(2, 1, wLastRow - 1, 1).getValues();
+    for (var k = 0; k < wIds.length; k++) {
+      if (wIds[k][0] === writingId) {
+        var wRow = sWritings.getRange(k + 2, 1, 1, sWritings.getLastColumn()).getValues()[0];
         existingWriting = {
-          writingId: wData[k][0],
-          contentJson: safeJsonParse(wData[k][4], {}),
-          lastSection: wData[k][5],
-          status: wData[k][6],
-          totalTimeSeconds: parseInt(wData[k][7], 10) || 0,
-          activeTypingSeconds: parseInt(wData[k][8], 10) || 0,
-          revisionCount: parseInt(wData[k][9], 10) || 0,
-          scoreJson: safeJsonParse(wData[k][10], null),
-          totalScore: wData[k][11],
-          teacherFeedback: wData[k][12],
-          studentRecordDraft: wData[k][13] || '',
-          aiEvalResult: safeJsonParse(wData[k][14], null),
-          updatedAt: wData[k][16] || wData[k][14],
-          submittedAt: wData[k][17] || wData[k][15]
+          writingId: wRow[0],
+          contentJson: safeJsonParse(wRow[4], {}),
+          lastSection: wRow[5],
+          status: wRow[6],
+          totalTimeSeconds: parseInt(wRow[7], 10) || 0,
+          activeTypingSeconds: parseInt(wRow[8], 10) || 0,
+          revisionCount: parseInt(wRow[9], 10) || 0,
+          scoreJson: safeJsonParse(wRow[10], null),
+          totalScore: wRow[11],
+          teacherFeedback: wRow[12],
+          studentRecordDraft: wRow[13] || '',
+          aiEvalResult: safeJsonParse(wRow[14], null),
+          updatedAt: wRow[16] || wRow[14],
+          submittedAt: wRow[17] || wRow[15]
         };
         break;
       }
@@ -718,6 +757,7 @@ function handleAdminSignup(data) {
     adminId, hashPassword(password), isSuper ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN',
     schoolName, teacherName, 'GEMINI', '', 'APPROVED', formatDate(new Date())
   ]);
+  invalidateInitCache();
 
   return { success: true, message: '회원가입이 완료되었습니다. 로그인해 주세요.' };
 }
@@ -787,6 +827,7 @@ function handleSaveAdminSettings(data) {
       systemPrompt, deadline, 'TRUE', peerEnabledStr, peerCfgStr
     ]);
   }
+  invalidateInitCache();
 
   return {
     success: true,
@@ -1589,15 +1630,23 @@ function handleGenerateStudentRecord(data) {
   var studentInfo = data.studentInfo; // { grade, classNo, studentName }
   var writing = data.writing; // { contentJson, totalTimeSeconds, revisionCount, scoreJson, totalScore, teacherFeedback }
   var taskTitle = data.taskTitle;
+  var customApiKey = data.customApiKey || '';
+  var customApiProvider = data.customApiProvider || 'GEMINI';
+  var customPrompt = data.customPrompt || '';
 
   var config = getSchoolApiConfig(schoolName);
+  // 직접 입력한 API 키가 있으면 우선 사용
+  if (customApiKey) {
+    config.apiKey = customApiKey;
+    config.apiProvider = customApiProvider;
+  }
   var recordDraft = '';
 
   if (!config.apiKey) {
     recordDraft = generateFallbackStudentRecordDraft(studentInfo, writing, taskTitle);
   } else {
     try {
-      recordDraft = callAiForStudentRecord(config.apiKey, config.apiProvider, studentInfo, writing, taskTitle);
+      recordDraft = callAiForStudentRecord(config.apiKey, config.apiProvider, studentInfo, writing, taskTitle, customPrompt);
     } catch (e) {
       recordDraft = generateFallbackStudentRecordDraft(studentInfo, writing, taskTitle);
     }
@@ -1623,12 +1672,20 @@ function handleBatchGenerateStudentRecords(data) {
   var schoolName = data.schoolName;
   var taskTitle = data.taskTitle;
   var list = data.studentWritingList; // [{ writingId, studentInfo, writing }]
+  var customApiKey = data.customApiKey || '';
+  var customApiProvider = data.customApiProvider || 'GEMINI';
+  var customPrompt = data.customPrompt || '';
 
   if (!schoolName || !Array.isArray(list) || list.length === 0) {
     return { success: false, message: '생기부 초안을 생성할 대상 학생이 없습니다.' };
   }
 
   var config = getSchoolApiConfig(schoolName);
+  // 직접 입력한 API 키 우선 사용
+  if (customApiKey) {
+    config.apiKey = customApiKey;
+    config.apiProvider = customApiProvider;
+  }
   var results = [];
 
   for (var i = 0; i < list.length; i++) {
@@ -1638,7 +1695,7 @@ function handleBatchGenerateStudentRecords(data) {
       draft = generateFallbackStudentRecordDraft(item.studentInfo, item.writing, taskTitle);
     } else {
       try {
-        draft = callAiForStudentRecord(config.apiKey, config.apiProvider, item.studentInfo, item.writing, taskTitle);
+        draft = callAiForStudentRecord(config.apiKey, config.apiProvider, item.studentInfo, item.writing, taskTitle, customPrompt);
       } catch (err) {
         draft = generateFallbackStudentRecordDraft(item.studentInfo, item.writing, taskTitle);
       }
@@ -1687,23 +1744,67 @@ function handleSaveStudentRecordDraft(data) {
   return { success: false, message: '글을 찾을 수 없습니다.' };
 }
 
-function callAiForStudentRecord(apiKey, provider, student, writing, taskTitle) {
+function callAiForStudentRecord(apiKey, provider, student, writing, taskTitle, customPrompt) {
   var textSummary = buildFullText(writing.contentJson);
   var minutes = Math.round((writing.totalTimeSeconds || 0) / 60);
   var revs = writing.revisionCount || 1;
+  var teacherFeedback = writing.teacherFeedback || '';
+  var scoreInfo = '';
+  if (writing.scoreJson) {
+    try {
+      var sc = (typeof writing.scoreJson === 'string') ? JSON.parse(writing.scoreJson) : writing.scoreJson;
+      var parts = [];
+      for (var k in sc) { if (sc[k] && sc[k].score !== undefined) parts.push(k + ': ' + sc[k].score + '점'); }
+      if (parts.length > 0) scoreInfo = '[채점 결과] ' + parts.join(', ') + '\n';
+    } catch(e) {}
+  }
 
-  var prompt =
-    '당신은 대한민국 중·고등학교 국어과 생활기록부 작성 전문가입니다.\n' +
-    '다음 학생의 [수행평가 과정 데이터]와 [작성 본문]을 바탕으로 교육부 훈령에 부합하는 \'과목별 세부능력 및 특기사항(과세특)\'을 1~2문단(공백 포함 300~500자)으로 작성하세요.\n\n' +
-    '[과제명] ' + taskTitle + '\n' +
-    '[학생] ' + student.grade + '학년 ' + student.studentName + '\n' +
-    '[과정 지표] 총 작성 시간: ' + minutes + '분, 수정 및 퇴고 횟수: ' + revs + '회, 교사 피드백: ' + (writing.teacherFeedback || '성실히 수행함') + '\n' +
-    '[작성 본문 요약]\n' + textSummary.substring(0, 700) + '\n\n' +
-    '[작성 원칙]\n' +
-    '1. 학생의 구체적 주장과 논리 보완 과정, 비판적 사고력을 긍정적으로 기술할 것.\n' +
-    '2. "~함", "~임", "~을 보여줌" 등 생기부 표준 종결어미를 사용할 것.\n' +
-    '3. 외부 스펙이나 사교육 유발 요소는 일체 배제할 것.\n' +
-    '4. 과세특 본문 문장만 깔끔하게 출력할 것.';
+  var prompt;
+  // 교사가 직접 입력한 커스텀 프롬프트가 있으면 그것을 기반으로 작성
+  if (customPrompt && customPrompt.trim()) {
+    prompt =
+      '당신은 대한민국 중·고등학교 국어과 담당 교사입니다.\n' +
+      '아래 [교사 작성 지침]과 [수행평가 정보]를 바탕으로 "과목별 세부능력 및 특기사항(과세특)"을 공백 포함 500자 이내로 작성하세요.\n' +
+      '과세특 본문 문장만 출력. 제목·번호·설명 등 일체 출력 금지.\n\n' +
+      '【교사 작성 지침】\n' + customPrompt.trim() + '\n\n' +
+      '【수행평가 정보】\n' +
+      '[과제명] ' + taskTitle + '\n' +
+      '[학생] ' + student.grade + '학년\n' +
+      '[작성 시간] 약 ' + minutes + '분\n' +
+      '[수정·퇴고 횟수] ' + revs + '회\n' +
+      scoreInfo +
+      (teacherFeedback ? '[교사 피드백] ' + teacherFeedback + '\n' : '') +
+      '\n【학생 작성 본문 (전문 활용)】\n' + textSummary.substring(0, 1200);
+  } else {
+    prompt =
+      '당신은 대한민국 중·고등학교 국어과 담당 교사입니다.\n' +
+      '교사의 관점에서 아래 학생의 수행평가 활동을 관찰·평가한 내용을 "과목별 세부능력 및 특기사항(과세특)"으로 작성하세요.\n\n' +
+      '【필수 작성 원칙】\n' +
+      '1. 교사가 직접 관찰·기록하는 방식으로 서술. 학생 이름 사용 금지.\n' +
+      '2. 국어과 성취기준(쓰기·논증·비판적 사고력)과 명시적으로 연계하여 기술.\n' +
+      '3. 서술 순서: ①수행 활동(과제 주제·핵심 쟁점 설정 방식) → ②사고 과정(논거 탐색·반론 검토·퇴고 방식) → ③발현된 역량(비판적 사고력·의사소통·자기관리 등) → ④교사 종합평.\n' +
+      '4. 학생이 선택한 주제와 주장을 구체적으로 언급하되, "어떻게" 사고했는지가 드러나도록 기술.\n' +
+      '5. 학생 본문이 부족하면 과제 성격·성취기준에 비추어 창의적으로 재구성.\n' +
+      '6. "~함", "~임", "~을 보임", "~함을 확인함" 등 생기부 표준 종결어미 사용.\n' +
+      '7. 외부 스펙·사교육 유발 요소 배제. 공백 포함 500자 이내.\n' +
+      '8. 과세특 본문 문장만 출력. 제목·번호·기호·설명 일체 출력 금지.\n\n' +
+      '【수행평가 정보】\n' +
+      '[과제명] ' + taskTitle + '\n' +
+      '[학생] ' + student.grade + '학년\n' +
+      '[작성 시간] 약 ' + minutes + '분\n' +
+      '[수정·퇴고 횟수] ' + revs + '회\n' +
+      scoreInfo +
+      (teacherFeedback ? '[교사 피드백] ' + teacherFeedback + '\n' : '') +
+      '\n【학생 작성 본문 (전문 활용)】\n' + textSummary.substring(0, 1200) + '\n\n' +
+      '【세특 우수 예시 — 이 형식과 수준을 참고하여 작성】\n' +
+      '예시A: "\'청소년 스마트폰 과의존\' 문제를 논제로 삼아 수면 장애, 집중력 저하, 사회적 고립이라는 세 가지 피해 영역을 의학적·심리학적 근거와 연계하여 논증 구조를 갖춘 글을 완성함. ' +
+      '단순한 금지 주장에 그치지 않고 \'적절한 디지털 리터러시 교육\'을 대안으로 제시하여 주장의 균형성을 확보함. 약 59분의 집중적 작성 과정에서 20여 회의 퇴고를 통해 ' +
+      '논거의 타당성과 문장 간 연결성을 반복 점검하였으며, 이를 통해 글쓰기를 단순한 결과물 생산이 아닌 사고 정교화의 과정으로 접근하는 성숙한 학습 태도를 보임. ' +
+      '국어과 쓰기 성취기준 중 \'논증적 글쓰기\'와 \'독자 고려하기\' 역량이 균형 있게 발현됨."\n' +
+      '예시B: "\'등교 시간 조정 필요성\'을 논제로 선정하여 청소년 수면 부족의 생리학적 원인과 학습 효율 저하의 상관관계를 핵심 근거로 제시함. ' +
+      '행정적·사회적 현실에서 비롯되는 반론을 사전에 예측하고 이를 본론에서 반박하는 구성을 통해 논증의 완결성을 높임. ' +
+      '퇴고 단계에서 주장과 근거의 인과 관계를 반복 검토하며 논리적 허점을 스스로 보완하는 비판적 사고력과 자기주도적 쓰기 역량을 고루 발휘함."';
+  }
 
   if (provider === 'OPENAI') {
     var url = 'https://api.openai.com/v1/chat/completions';
@@ -1741,10 +1842,63 @@ function generateFallbackStudentRecordDraft(student, writing, taskTitle) {
   var minutes = Math.max(10, Math.round((writing.totalTimeSeconds || 0) / 60));
   var revs = writing.revisionCount || 2;
   var title = (writing.contentJson && writing.contentJson['제목']) || taskTitle;
+  var teacherFeedback = writing.teacherFeedback || '';
 
-  return "'" + title + "'을(를) 주제로 한 글쓰기 수행평가에서 주제에 부합하는 타당한 근거를 체계적으로 수립하여 완성도 높은 글을 저술함. " +
-    "약 " + minutes + "분간의 지속적인 집중력을 발휘하며 초안 작성 이후 " + revs + "차례에 걸쳐 어휘를 정제하고 상대방의 예상 반론을 보완하는 등 자기주도적 퇴고 역량이 매우 뛰어남. " +
-    "자신의 주장을 논리적인 어조로 설득력 있게 전달하였으며, 과정 중심 평가 전반에 성실하고 적극적인 자세로 참여함.";
+  // 본문에서 주요 내용 추출 (서론/본론/결론 등 필드)
+  var bodyText = '';
+  if (writing.contentJson) {
+    var cj = writing.contentJson;
+    var fieldOrder = ['서론', '본론', '본론1', '본론2', '결론', '주장', '근거', '근거1', '근거2', '마무리'];
+    for (var fi = 0; fi < fieldOrder.length; fi++) {
+      var fKey = fieldOrder[fi];
+      if (cj[fKey] && typeof cj[fKey] === 'string' && cj[fKey].trim()) {
+        bodyText += cj[fKey].trim().substring(0, 100) + ' ';
+        if (bodyText.length > 200) break;
+      }
+    }
+    // 필드명 미매칭 시 첫 번째 문자열 필드 사용
+    if (!bodyText) {
+      for (var key in cj) {
+        if (typeof cj[key] === 'string' && cj[key].trim()) {
+          bodyText = cj[key].trim().substring(0, 200);
+          break;
+        }
+      }
+    }
+  }
+
+  // 퇴고 횟수에 따른 역량 표현 차별화
+  var revisionDesc = '';
+  if (revs >= 15) {
+    revisionDesc = revs + '여 회에 걸친 집중적인 퇴고를 통해 논증의 오류를 점검하고 반론을 예측·보완하는 등 비판적 사고력과 자기주도적 쓰기 역량을 발휘함.';
+  } else if (revs >= 5) {
+    revisionDesc = '초안 작성 후 ' + revs + '회에 걸쳐 어휘를 정제하고 논거의 타당성을 검토하는 등 체계적인 퇴고 과정을 수행함.';
+  } else {
+    revisionDesc = '초안 작성 후 수정·보완 과정을 거쳐 완성도 높은 글을 완성함.';
+  }
+
+  // 작성 시간에 따른 집중력 표현
+  var timeDesc = '';
+  if (minutes >= 40) {
+    timeDesc = '약 ' + minutes + '분에 걸쳐 집중적으로 글쓰기에 임하며 ';
+  } else if (minutes >= 20) {
+    timeDesc = '약 ' + minutes + '분간 성실하게 글쓰기에 임하며 ';
+  } else {
+    timeDesc = '주어진 시간 안에 ';
+  }
+
+  // 교사 피드백 반영
+  var feedbackDesc = teacherFeedback ? ' ' + teacherFeedback + '.' : ' 과정 중심 평가 전반에 성실하고 적극적인 자세로 임함.';
+
+  // 본문 내용 기반 서술 구성
+  var contentDesc = bodyText
+    ? '"' + title + '"을(를) 중심 주제로 설정하고 이와 관련된 사회적 현상과 근거를 탐색하며 논증 구조를 갖춘 글을 작성함. '
+    : '"' + title + '"을(를) 주제로 한 논설문 쓰기 수행평가에서 주제에 부합하는 핵심 쟁점을 도출하고 타당한 근거와 구체적 사례를 체계적으로 조직하여 완성도 높은 글을 저술함. ';
+
+  return contentDesc +
+    timeDesc + revisionDesc +
+    ' 자신의 관점을 논리적이고 설득력 있게 전달하는 의사소통 역량과 글쓰기를 통해 사고를 정교화하는 태도를 보임.' +
+    feedbackDesc;
 }
 
 // ==============================================================================
