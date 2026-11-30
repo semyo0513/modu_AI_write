@@ -1961,12 +1961,48 @@
       // 에디터 섹션 렌더링
       const editorContainer = document.getElementById('editor-sections-container');
       editorContainer.innerHTML = '';
-      const content = (writing && writing.contentJson) || {};
+      let content = (writing && writing.contentJson) || {};
+      if (typeof content === 'string') {
+        try { content = JSON.parse(content) || {}; } catch (e) { content = {}; }
+      }
       const structure = task.writingStructure || ['제목', '서론', '본론', '결론'];
+      const normalizeSectionBase = (name) => String(name || '').split('(')[0].replace(/\s+/g, '').trim();
+      const consumedOldKeys = new Set();
+      const resolvedValues = {};
 
-      structure.forEach((secName, idx) => {
+      structure.forEach(secName => {
+        if (Object.prototype.hasOwnProperty.call(content, secName) && String(content[secName] || '').trim() !== '') {
+          resolvedValues[secName] = content[secName];
+          return;
+        }
+        const targetBase = normalizeSectionBase(secName);
+        let matchedKey = null;
+        if (targetBase) {
+          matchedKey = Object.keys(content).find(k =>
+            !structure.includes(k) &&
+            !consumedOldKeys.has(k) &&
+            String(content[k] || '').trim() !== '' &&
+            normalizeSectionBase(k) === targetBase
+          );
+        }
+        if (matchedKey) {
+          consumedOldKeys.add(matchedKey);
+          resolvedValues[secName] = content[matchedKey];
+        } else {
+          resolvedValues[secName] = content[secName] || '';
+        }
+      });
+
+      const extraSections = Object.keys(content).filter(
+        k => !structure.includes(k) && !consumedOldKeys.has(k) && String(content[k] || '').trim() !== ''
+      );
+      const renderStructure = [...structure, ...extraSections];
+
+      renderStructure.forEach((secName, idx) => {
         const isTitle = secName.includes('제목');
-        const val = content[secName] || '';
+        const val = Object.prototype.hasOwnProperty.call(resolvedValues, secName)
+          ? resolvedValues[secName]
+          : (content[secName] || '');
         const secDiv = document.createElement('div');
         secDiv.className = 'bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-2';
         secDiv.innerHTML = `

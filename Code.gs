@@ -410,12 +410,15 @@ function handleStudentLogin(data) {
     var sData = sStudents.getDataRange().getValues();
     for (var i = 1; i < sData.length; i++) {
       if (sData[i][0] === studentKey ||
-         (sData[i][1] === schoolName &&
+         (String(sData[i][1]).trim() === schoolName &&
           parseInt(sData[i][2], 10) === grade &&
           parseInt(sData[i][3], 10) === classNo &&
           parseInt(sData[i][4], 10) === studentNo &&
           String(sData[i][5]).trim() === studentName)) {
         studentRowIndex = i + 1;
+        if (sData[i][0] && String(sData[i][0]).trim()) {
+          studentKey = String(sData[i][0]).trim();
+        }
         storedHash = String(sData[i][passCol - 1] || '').trim();
         break;
       }
@@ -473,35 +476,47 @@ function handleStudentLogin(data) {
     return { success: false, message: '현재 배포된 활성 글쓰기 수행평가 과제가 없습니다.' };
   }
 
+  var fallbackKey = schoolName + '_' + grade + '_' + classNo + '_' + studentNo + '_' + studentName;
   var writingId = studentKey + '_' + activeTask.taskId;
   var sWritings = ss.getSheetByName(SHEET_WRITINGS);
   var existingWriting = null;
 
   if (sWritings && sWritings.getLastRow() > 1) {
     var wLastRow = sWritings.getLastRow();
-    // 1열(writing_id)만 먼저 읽어 매칭되는 행만 단건 조회
-    var wIds = sWritings.getRange(2, 1, wLastRow - 1, 1).getValues();
-    for (var k = 0; k < wIds.length; k++) {
-      if (wIds[k][0] === writingId) {
-        var wRow = sWritings.getRange(k + 2, 1, 1, sWritings.getLastColumn()).getValues()[0];
-        existingWriting = {
-          writingId: wRow[0],
-          contentJson: safeJsonParse(wRow[4], {}),
-          lastSection: wRow[5],
-          status: wRow[6],
-          totalTimeSeconds: parseInt(wRow[7], 10) || 0,
-          activeTypingSeconds: parseInt(wRow[8], 10) || 0,
-          revisionCount: parseInt(wRow[9], 10) || 0,
-          scoreJson: safeJsonParse(wRow[10], null),
-          totalScore: wRow[11],
-          teacherFeedback: wRow[12],
-          studentRecordDraft: wRow[13] || '',
-          aiEvalResult: safeJsonParse(wRow[14], null),
-          updatedAt: wRow[16] || wRow[14],
-          submittedAt: wRow[17] || wRow[15]
-        };
+    // 1~4열(writing_id, student_key, task_id, school_name)만 먼저 읽어 매칭되는 행만 단건 조회
+    var wMeta = sWritings.getRange(2, 1, wLastRow - 1, 4).getValues();
+    var matchedRow = -1;
+    var fallbackRow = -1;
+    for (var k = 0; k < wMeta.length; k++) {
+      var rowWId = String(wMeta[k][0] || '').trim();
+      var rowSKey = String(wMeta[k][1] || '').trim();
+      if (rowWId === writingId) {
+        matchedRow = k + 2;
         break;
       }
+      if (rowSKey === studentKey || rowSKey === fallbackKey) {
+        fallbackRow = k + 2;
+      }
+    }
+    var targetRow = matchedRow > -1 ? matchedRow : fallbackRow;
+    if (targetRow > -1) {
+      var wRow = sWritings.getRange(targetRow, 1, 1, sWritings.getLastColumn()).getValues()[0];
+      existingWriting = {
+        writingId: wRow[0],
+        contentJson: safeJsonParse(wRow[4], {}),
+        lastSection: wRow[5],
+        status: wRow[6],
+        totalTimeSeconds: parseInt(wRow[7], 10) || 0,
+        activeTypingSeconds: parseInt(wRow[8], 10) || 0,
+        revisionCount: parseInt(wRow[9], 10) || 0,
+        scoreJson: safeJsonParse(wRow[10], null),
+        totalScore: wRow[11],
+        teacherFeedback: wRow[12],
+        studentRecordDraft: wRow[13] || '',
+        aiEvalResult: safeJsonParse(wRow[14], null),
+        updatedAt: wRow[16] || wRow[14],
+        submittedAt: wRow[17] || wRow[15]
+      };
     }
   }
 
@@ -546,8 +561,10 @@ function handleSaveWriting(data) {
   if (sWritings.getLastRow() > 1) {
     var wData = sWritings.getDataRange().getValues();
     for (var i = 1; i < wData.length; i++) {
-      if (wData[i][0] === writingId) {
+      if (wData[i][0] === writingId ||
+          (String(wData[i][1] || '').trim() === String(studentKey).trim() && (!schoolName || wData[i][3] === schoolName))) {
         rowIndex = i + 1;
+        writingId = wData[i][0];
         currentRevisionCount = parseInt(wData[i][9], 10) || 0;
         break;
       }
