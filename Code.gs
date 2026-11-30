@@ -503,7 +503,13 @@ function handleStudentLogin(data) {
       var wRow = sWritings.getRange(targetRow, 1, 1, sWritings.getLastColumn()).getValues()[0];
       existingWriting = {
         writingId: wRow[0],
-        contentJson: safeJsonParse(wRow[4], {}),
+        contentJson: resolveSectionContentForStructure(
+          ss,
+          wRow[0],
+          studentKey,
+          safeJsonParse(wRow[4], {}),
+          activeTask.writingStructure
+        ),
         lastSection: wRow[5],
         status: wRow[6],
         totalTimeSeconds: parseInt(wRow[7], 10) || 0,
@@ -533,6 +539,93 @@ function handleStudentLogin(data) {
     task: activeTask,
     writing: existingWriting
   };
+}
+
+function normalizeSectionBaseName(name) {
+  return String(name || '').split('(')[0].replace(/\s+/g, '').trim();
+}
+
+function resolveSectionContentForStructure(ss, writingId, studentKey, contentJson, writingStructure) {
+  var result = {};
+  if (contentJson && typeof contentJson === 'object') {
+    Object.keys(contentJson).forEach(function(k) {
+      result[k] = contentJson[k];
+    });
+  }
+
+  var structure = Array.isArray(writingStructure) ? writingStructure : [];
+  if (structure.length === 0) return result;
+
+  var structureSet = {};
+  structure.forEach(function(sec) { structureSet[sec] = true; });
+
+  // 1) 현재 contentJson 내부에서 기본 섹션명(예: 본론2)이 일치하는 기존 키 매핑
+  var missingSections = [];
+  structure.forEach(function(secName) {
+    if (String(result[secName] || '').trim() !== '') return;
+    var targetBase = normalizeSectionBaseName(secName);
+    var matchedKey = null;
+    if (targetBase) {
+      var keys = Object.keys(result);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (!structureSet[k] && String(result[k] || '').trim() !== '' && normalizeSectionBaseName(k) === targetBase) {
+          matchedKey = k;
+          break;
+        }
+      }
+    }
+    if (matchedKey) {
+      result[secName] = result[matchedKey];
+    } else {
+      missingSections.push(secName);
+    }
+  });
+
+  // 2) 이전 저장으로 기존 키가 유실된 경우 RevisionLogs에서 최신 스냅샷 기준으로 복구
+  if (missingSections.length > 0 && ss) {
+    var sRevisions = ss.getSheetByName(SHEET_REVISIONS);
+    if (sRevisions && sRevisions.getLastRow() > 1) {
+      var rData = sRevisions.getDataRange().getValues();
+      for (var r = rData.length - 1; r >= 1 && missingSections.length > 0; r--) {
+        var revWritingId = String(rData[r][1] || '').trim();
+        var revStudentKey = String(rData[r][2] || '').trim();
+        if (revWritingId !== String(writingId || '').trim() && revStudentKey !== String(studentKey || '').trim()) {
+          continue;
+        }
+        var snapshot = safeJsonParse(rData[r][6], null);
+        if (!snapshot || typeof snapshot !== 'object') continue;
+
+        var snapKeys = Object.keys(snapshot);
+        var stillMissing = [];
+        missingSections.forEach(function(secName) {
+          if (String(snapshot[secName] || '').trim() !== '') {
+            result[secName] = snapshot[secName];
+            return;
+          }
+          var targetBase = normalizeSectionBaseName(secName);
+          var foundVal = null;
+          if (targetBase) {
+            for (var j = 0; j < snapKeys.length; j++) {
+              var sk = snapKeys[j];
+              if (String(snapshot[sk] || '').trim() !== '' && normalizeSectionBaseName(sk) === targetBase) {
+                foundVal = snapshot[sk];
+                break;
+              }
+            }
+          }
+          if (foundVal !== null) {
+            result[secName] = foundVal;
+          } else {
+            stillMissing.push(secName);
+          }
+        });
+        missingSections = stillMissing;
+      }
+    }
+  }
+
+  return result;
 }
 
 function handleSaveWriting(data) {
